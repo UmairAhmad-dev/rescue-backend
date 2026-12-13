@@ -12,6 +12,7 @@ build/
 
 # Generated Prisma client
 src/generated/prisma/
+src/generated/hospital-review/
 
 # Testing
 coverage/
@@ -22,3 +23,14 @@ coverage/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Local AI coding tools
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
+
+# Database backups
+*.dump
+*.backup
+*.dpapi

@@ -1,0 +1,484 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CITIZEN
+  DISPATCHER
+  SUPERVISOR
+  CREW
+  HOSPITAL_STAFF
+  HOSPITAL_ADMIN
+  PROVIDER
+  SYSTEM_ADMIN
+}
+
+enum IncidentState {
+  REQUESTED
+  TRIAGED
+  DISPATCHED
+  ON_THE_WAY
+  AT_SCENE
+  MOVING_TO_HOSPITAL
+  AT_HOSPITAL
+  CLOSED
+  CANCELLED
+}
+
+enum VehicleType {
+  AMBULANCE
+  RESCUE_BIKE
+}
+
+enum VehicleState {
+  AVAILABLE
+  ASSIGNED
+  ON_MISSION
+  OUT_OF_SERVICE
+  OFF_DUTY
+}
+
+enum MissionState {
+  DISPATCHED
+  ACCEPTED
+  ON_THE_WAY
+  AT_SCENE
+  PATIENT_LOADED
+  AT_HOSPITAL
+  HANDOVER_DONE
+  COMPLETED
+  CANCELLED
+  BREAKDOWN
+}
+
+enum Severity {
+  P1
+  P2
+  P3
+}
+
+enum Service {
+  AMBULANCE
+  RESCUE_BIKE
+  CAB_AMBULANCE
+}
+
+enum Ownership {
+  PUBLIC
+  PRIVATE
+}
+
+enum HandoverState {
+  DRAFT
+  SENT
+  ACKNOWLEDGED
+  COMPLETED
+}
+
+enum NoticeKind {
+  REQUEST
+  ASSIGNMENT
+  STATUS
+  PRE_ARRIVAL
+  MAJOR_INCIDENT
+  CAPACITY_REMINDER
+  MISSION_OVERDUE
+  OFFER
+  PROVIDER_REVIEW
+  TRANSPORT_REQUEST
+}
+
+/// Umair M8 | FR-ADM-01 NFR-SEC-01 NFR-SEC-07 | Shared login and contact identity for every role
+model User {
+  id String @id @default(uuid()) @db.Uuid
+  phone String @unique
+  passwordHash String
+  name String
+  disabledAt DateTime? @db.Timestamptz(3)
+  failures Int @default(0)
+  lockedUntil DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  viaRoleGrant_user RoleGrant[] @relation("RoleGrant_user")
+  viaSession_user Session[] @relation("Session_user")
+  viaCitizen_user Citizen? @relation("Citizen_user")
+  viaMissionEvent_actor MissionEvent[] @relation("MissionEvent_actor")
+  viaNotification_recipient Notification[] @relation("Notification_recipient")
+  viaNotification_createdBy Notification[] @relation("Notification_createdBy")
+  viaAuditEntry_actor AuditEntry[] @relation("AuditEntry_actor")
+  viaRequestReceipt_actor RequestReceipt[] @relation("RequestReceipt_actor")
+}
+
+/// Umair M8 | FR-ADM-01 FR-HOS-01 BR-11 | Station crew, dispatcher, hospital staff or global membership, retained when disabled
+model RoleGrant {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  role Role
+  stationId String? @db.Uuid
+  hospitalId String? @db.Uuid
+  grantedAt DateTime @default(now()) @db.Timestamptz(3)
+  endedAt DateTime? @db.Timestamptz(3)
+  user User @relation("RoleGrant_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  station Station? @relation("RoleGrant_station", fields: [stationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  hospital Hospital? @relation("RoleGrant_hospital", fields: [hospitalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaIncident_dispatcher Incident[] @relation("Incident_dispatcher")
+  viaMission_assignedBy Mission[] @relation("Mission_assignedBy")
+  viaAssignment_crew Assignment[] @relation("Assignment_crew")
+  viaCapacityUpdate_author CapacityUpdate[] @relation("CapacityUpdate_author")
+  viaAdvisory_author Advisory[] @relation("Advisory_author")
+  viaHandover_confirmedBy Handover[] @relation("Handover_confirmedBy")
+  viaAcknowledgment_staff Acknowledgment[] @relation("Acknowledgment_staff")
+  @@index([userId, role])
+  @@index([hospitalId, role])
+  @@index([stationId, role])
+}
+
+/// Shared | NFR-SEC-05 NFR-SEC-01 | JWT session identifier, inactivity and revocation
+model Session {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  lastActiveAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  user User @relation("Session_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([userId, expiresAt])
+}
+
+/// Umair M1 | FR-CIT-01 FR-CIT-10 | Optional citizen extension of a login with protected contact list
+model Citizen {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+  contacts Bytes?
+  user User @relation("Citizen_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaMedicalProfile_citizen MedicalProfile? @relation("MedicalProfile_citizen")
+  viaIncident_requester Incident[] @relation("Incident_requester")
+}
+
+/// Umair M1 | FR-CIT-05 NFR-SEC-04 | Encrypted medical information with key metadata in envelope
+model MedicalProfile {
+  id String @id @default(uuid()) @db.Uuid
+  citizenId String @unique @db.Uuid
+  payload Bytes
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  citizen Citizen @relation("MedicalProfile_citizen", fields: [citizenId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaConsent_profile Consent[] @relation("Consent_profile")
+}
+
+/// Umair M1 | BR-05 FR-CIT-05 | Incident-specific profile permission changes, latest per audience controls access
+model Consent {
+  id String @id @default(uuid()) @db.Uuid
+  profileId String @db.Uuid
+  incidentId String @db.Uuid
+  audience Role
+  granted Boolean
+  revision Int
+  changedAt DateTime @default(now()) @db.Timestamptz(3)
+  profile MedicalProfile @relation("Consent_profile", fields: [profileId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  incident Incident @relation("Consent_incident", fields: [incidentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([profileId])
+  @@unique([incidentId, profileId, audience, revision])
+}
+
+/// Umair M8 | FR-ADM-02 FR-DSH-05 | Station and simulated service boundary
+model Station {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique
+  name String
+  coverage Unsupported("geometry(MultiPolygon,4326)")
+  viaRoleGrant_station RoleGrant[] @relation("RoleGrant_station")
+  viaVehicle_station Vehicle[] @relation("Vehicle_station")
+  viaIncident_station Incident[] @relation("Incident_station")
+  @@index([coverage], type: Gist)
+}
+
+/// Umair M8 | FR-ADM-03 FR-REC-02 FR-TRK-01 | Public unit including ambulance or bike, current position cache
+model Vehicle {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique
+  stationId String @db.Uuid
+  kind VehicleType
+  state VehicleState @default(OFF_DUTY)
+  currentPoint Unsupported("geometry(Point,4326)")?
+  observedAt DateTime? @db.Timestamptz(3)
+  station Station @relation("Vehicle_station", fields: [stationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaMission_vehicle Mission[] @relation("Mission_vehicle")
+  @@index([stationId, state])
+  @@index([currentPoint], type: Gist)
+}
+
+/// Ali M3 | FR-CIT-03 FR-DSH-02 FR-DSH-09 FR-TRI-05 | Emergency intake, current location, coverage, assigned dispatcher and human decision
+model Incident {
+  id String @id @default(uuid()) @db.Uuid
+  requesterId String? @db.Uuid
+  dispatcherId String? @db.Uuid
+  stationId String? @db.Uuid
+  callerPhone Bytes
+  type String
+  point Unsupported("geometry(Point,4326)")
+  address String?
+  reportedAt DateTime @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  state IncidentState @default(REQUESTED)
+  severity Severity?
+  service Service?
+  duplicateOfId String? @db.Uuid
+  version Int @default(1)
+  closedAt DateTime? @db.Timestamptz(3)
+  requester Citizen? @relation("Incident_requester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  dispatcher RoleGrant? @relation("Incident_dispatcher", fields: [dispatcherId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  station Station? @relation("Incident_station", fields: [stationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  duplicateOf Incident? @relation("Incident_duplicateOf", fields: [duplicateOfId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaConsent_incident Consent[] @relation("Consent_incident")
+  viaIncident_duplicateOf Incident[] @relation("Incident_duplicateOf")
+  viaMission_incident Mission[] @relation("Mission_incident")
+  viaNotification_incident Notification[] @relation("Notification_incident")
+  @@index([dispatcherId])
+  @@index([duplicateOfId])
+  @@index([point], type: Gist)
+  @@index([type, reportedAt])
+  @@index([stationId, state])
+  @@index([requesterId, reportedAt])
+}
+
+/// Ali M3 | FR-DSH-12 FR-CRW-01 FR-REC-08 | One vehicle dispatch, including backup or replacement
+model Mission {
+  id String @id @default(uuid()) @db.Uuid
+  incidentId String @db.Uuid
+  vehicleId String @db.Uuid
+  assignedById String @db.Uuid
+  destinationId String? @db.Uuid
+  state MissionState @default(DISPATCHED)
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  endedAt DateTime? @db.Timestamptz(3)
+  version Int @default(1)
+  incident Incident @relation("Mission_incident", fields: [incidentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  vehicle Vehicle @relation("Mission_vehicle", fields: [vehicleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  assignedBy RoleGrant @relation("Mission_assignedBy", fields: [assignedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  destination Hospital? @relation("Mission_destination", fields: [destinationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaAssignment_mission Assignment[] @relation("Assignment_mission")
+  viaMissionEvent_mission MissionEvent[] @relation("MissionEvent_mission")
+  viaHandover_mission Handover? @relation("Handover_mission")
+  viaNotification_mission Notification[] @relation("Notification_mission")
+  @@index([assignedById])
+  @@index([incidentId, state])
+  @@index([vehicleId, assignedAt])
+  @@index([destinationId, state])
+}
+
+/// Ali M4 | FR-CRW-01 BR-17 | Actual mission crew membership and access interval
+model Assignment {
+  id String @id @default(uuid()) @db.Uuid
+  missionId String @db.Uuid
+  crewId String @db.Uuid
+  startedAt DateTime @default(now()) @db.Timestamptz(3)
+  endedAt DateTime? @db.Timestamptz(3)
+  mission Mission @relation("Assignment_mission", fields: [missionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  crew RoleGrant @relation("Assignment_crew", fields: [crewId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaHandover_sender Handover[] @relation("Handover_sender")
+  @@unique([missionId, crewId, startedAt])
+  @@index([crewId, endedAt])
+}
+
+/// Ali M4 | FR-CRW-03 FR-CRW-09 | Replayable status history with device UUID as id
+model MissionEvent {
+  id String @id @default(uuid()) @db.Uuid
+  missionId String @db.Uuid
+  actorId String @db.Uuid
+  state MissionState
+  observedAt DateTime @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  mission Mission @relation("MissionEvent_mission", fields: [missionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  actor User @relation("MissionEvent_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([actorId])
+  @@index([missionId, observedAt])
+}
+
+/// Bilal M6 + Umair M8 | FR-ADM-07 FR-HOS-01 FR-HOS-08 | Single facility directory for both ownership classes
+model Hospital {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique
+  name String
+  ownership Ownership
+  point Unsupported("geometry(Point,4326)")
+  address String
+  version Int @default(1)
+  viaRoleGrant_hospital RoleGrant[] @relation("RoleGrant_hospital")
+  viaMission_destination Mission[] @relation("Mission_destination")
+  viaDepartment_hospital Department[] @relation("Department_hospital")
+  viaCapacityUpdate_hospital CapacityUpdate[] @relation("CapacityUpdate_hospital")
+  viaAdvisory_hospital Advisory[] @relation("Advisory_hospital")
+  viaHandover_hospital Handover[] @relation("Handover_hospital")
+  viaNotification_hospital Notification[] @relation("Notification_hospital")
+  @@index([point], type: Gist)
+  @@index([ownership])
+}
+
+/// Bilal M6 | FR-HOS-01 FR-REC-04 | Facility care area, specialty and configured bed ceiling
+model Department {
+  id String @id @default(uuid()) @db.Uuid
+  hospitalId String @db.Uuid
+  name String
+  specialty String
+  totalBeds Int
+  retiredAt DateTime? @db.Timestamptz(3)
+  hospital Hospital @relation("Department_hospital", fields: [hospitalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaBedCount_department BedCount[] @relation("BedCount_department")
+  @@unique([hospitalId, name])
+  @@index([specialty])
+}
+
+/// Bilal M6 | FR-HOS-02 FR-HOS-03 BR-08 | One full hospital capacity revision and emergency status
+model CapacityUpdate {
+  id String @id @default(uuid()) @db.Uuid
+  hospitalId String @db.Uuid
+  authorId String @db.Uuid
+  emergencyStatus String
+  revision Int
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+  hospital Hospital @relation("CapacityUpdate_hospital", fields: [hospitalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author RoleGrant @relation("CapacityUpdate_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaBedCount_update BedCount[] @relation("BedCount_update")
+  @@index([authorId])
+  @@unique([hospitalId, revision])
+  @@index([hospitalId, recordedAt])
+}
+
+/// Bilal M6 | FR-HOS-02 FR-HOS-03 | Historical department total and free bed count at update
+model BedCount {
+  id String @id @default(uuid()) @db.Uuid
+  updateId String @db.Uuid
+  departmentId String @db.Uuid
+  totalBeds Int
+  freeBeds Int
+  update CapacityUpdate @relation("BedCount_update", fields: [updateId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  department Department @relation("BedCount_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@unique([updateId, departmentId])
+  @@index([departmentId])
+}
+
+/// Bilal M6 | FR-HOS-09 BR-12 | Busy interval with administrator reason independent of bed freshness
+model Advisory {
+  id String @id @default(uuid()) @db.Uuid
+  hospitalId String @db.Uuid
+  authorId String @db.Uuid
+  reason String
+  startedAt DateTime @default(now()) @db.Timestamptz(3)
+  clearedAt DateTime? @db.Timestamptz(3)
+  hospital Hospital @relation("Advisory_hospital", fields: [hospitalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  author RoleGrant @relation("Advisory_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([authorId])
+  @@index([hospitalId, clearedAt])
+}
+
+/// Bilal M6 | FR-CRW-07 FR-HOS-04 FR-HOS-07 | Incoming patient and public transport receipt in one lifecycle
+model Handover {
+  id String @id @default(uuid()) @db.Uuid
+  missionId String @unique @db.Uuid
+  hospitalId String @db.Uuid
+  senderId String @db.Uuid
+  caseType String
+  vitals Bytes
+  firstAid Bytes
+  etaAt DateTime? @db.Timestamptz(3)
+  state HandoverState @default(DRAFT)
+  sentAt DateTime? @db.Timestamptz(3)
+  acknowledgedAt DateTime? @db.Timestamptz(3)
+  arrivedAt DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  confirmedById String? @db.Uuid
+  elapsedMs BigInt?
+  mission Mission @relation("Handover_mission", fields: [missionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  hospital Hospital @relation("Handover_hospital", fields: [hospitalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sender Assignment @relation("Handover_sender", fields: [senderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  confirmedBy RoleGrant? @relation("Handover_confirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaNotification_handover Notification[] @relation("Notification_handover")
+  @@index([senderId])
+  @@index([confirmedById])
+  @@index([hospitalId, state, sentAt])
+}
+
+/// Shared | FR-HOS-05 FR-HOS-06 FR-DSH-10 FR-CRW-04 | Persistent inbox item for one user or one facility
+model Notification {
+  id String @id @default(uuid()) @db.Uuid
+  kind NoticeKind
+  recipientId String? @db.Uuid
+  hospitalId String? @db.Uuid
+  incidentId String? @db.Uuid
+  missionId String? @db.Uuid
+  handoverId String? @db.Uuid
+  createdById String? @db.Uuid
+  message String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  recipient User? @relation("Notification_recipient", fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  hospital Hospital? @relation("Notification_hospital", fields: [hospitalId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  incident Incident? @relation("Notification_incident", fields: [incidentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  mission Mission? @relation("Notification_mission", fields: [missionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  handover Handover? @relation("Notification_handover", fields: [handoverId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy User? @relation("Notification_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  viaAcknowledgment_notification Acknowledgment[] @relation("Acknowledgment_notification")
+  @@index([incidentId])
+  @@index([missionId])
+  @@index([createdById])
+  @@index([hospitalId, createdAt])
+  @@index([recipientId, createdAt])
+  @@index([handoverId])
+}
+
+/// Bilal M6 | FR-HOS-05 FR-HOS-06 | Individual staff acknowledgment, distinct from receipt
+model Acknowledgment {
+  id String @id @default(uuid()) @db.Uuid
+  notificationId String @db.Uuid
+  staffId String @db.Uuid
+  at DateTime @default(now()) @db.Timestamptz(3)
+  notification Notification @relation("Acknowledgment_notification", fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  staff RoleGrant @relation("Acknowledgment_staff", fields: [staffId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([staffId])
+  @@unique([notificationId, staffId])
+}
+
+/// Umair M8 | FR-ADM-06 BR-09 NFR-AUD-01 | Append-only sensitive read or write record with protected change data
+model AuditEntry {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String? @db.Uuid
+  action String
+  subjectType String
+  subjectId String @db.Uuid
+  before Bytes?
+  after Bytes?
+  reason String?
+  at DateTime @default(now()) @db.Timestamptz(3)
+  actor User? @relation("AuditEntry_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([subjectType, subjectId, at])
+  @@index([actorId, at])
+}
+
+/// Shared | FR-CRW-09 NFR-OFF-02 | Deduplicate offline retries by actor and operation
+model RequestReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String @db.Uuid
+  operation String
+  key String
+  bodyHash String
+  resultId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  actor User @relation("RequestReceipt_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@unique([actorId, operation, key])
+}
+
+/// Shared | FR-DSH-11 NFR-PERF-02 | Committed Socket.IO and push delivery references
+model Outbox {
+  id String @id @default(uuid()) @db.Uuid
+  kind String
+  aggregateId String @db.Uuid
+  version Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  @@index([publishedAt, createdAt])
+}
+
