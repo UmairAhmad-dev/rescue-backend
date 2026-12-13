@@ -1,0 +1,249 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ======================================================
+// SHARED ENUMS
+// ======================================================
+
+enum Role {
+  CITIZEN
+  DISPATCHER
+  PARAMEDIC
+  HOSPITAL
+  ADMIN
+}
+
+enum EmergencyType {
+  MEDICAL
+  ROAD_ACCIDENT
+  FIRE
+  RESCUE
+  OTHER
+}
+
+enum EmergencyStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  AMBULANCE_ASSIGNED
+  AMBULANCE_ON_THE_WAY
+  AMBULANCE_ARRIVED
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  EMERGENCY_CONFIRMED
+  AMBULANCE_ASSIGNED
+  AMBULANCE_DEPARTED
+  AMBULANCE_ARRIVED
+  STATUS_UPDATE
+  ANNOUNCEMENT
+}
+
+enum AwarenessCategory {
+  EMERGENCY_GUIDE
+  FIRST_AID
+  APP_GUIDE
+  SAFETY_TIPS
+}
+
+// ======================================================
+// SHARED MODELS
+// ======================================================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  phone        String   @unique
+  passwordHash String
+  role         Role     @default(CITIZEN)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizen       Citizen?
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Emergency {
+  id              String          @id @default(uuid())
+  referenceNumber String          @unique
+  citizenId       String
+  type            EmergencyType
+  status          EmergencyStatus @default(SUBMITTED)
+  description     String?
+  affectedCount   Int             @default(1)
+  patientName     String?
+  patientAge      Int?
+  patientNotes    String?
+  idempotencyKey  String?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  medicalInfoConsent Boolean   @default(false)
+  medicalInfoConsentAt DateTime?
+
+  assessment EmergencyAssessment?
+
+  citizen       Citizen             @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  locations     EmergencyLocation[]
+  images        EmergencyImage[]
+  notifications Notification[]
+
+  @@unique([citizenId, idempotencyKey])
+  @@index([citizenId, createdAt])
+  @@index([status])
+  @@map("emergencies")
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  userId      String
+  type        NotificationType
+  title       String
+  body        String
+  isRead      Boolean          @default(false)
+  emergencyId String?
+  createdAt   DateTime         @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emergency Emergency? @relation(fields: [emergencyId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+// ======================================================
+// MODULE 1 — CITIZEN MOBILE APPLICATION
+// ======================================================
+
+model Citizen {
+  id                     String   @id @default(uuid())
+  userId                 String   @unique
+  fullName               String
+  address                String
+  emergencyContactNumber String?
+  profileImageUrl        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emergencies       Emergency[]
+  emergencyContacts EmergencyContact[]
+  medicalProfile    MedicalProfile?
+
+  @@map("citizens")
+}
+
+model EmergencyContact {
+  id           String   @id @default(uuid())
+  citizenId    String
+  name         String
+  phone        String
+  relationship String?
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizen Citizen @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@index([citizenId])
+  @@map("emergency_contacts")
+}
+
+model EmergencyLocation {
+  id          String   @id @default(uuid())
+  emergencyId String
+  latitude    Float
+  longitude   Float
+  accuracy    Float?
+  address     String?
+  recordedAt  DateTime @default(now())
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+
+  @@index([emergencyId])
+  @@map("emergency_locations")
+}
+
+model EmergencyImage {
+  id          String   @id @default(uuid())
+  emergencyId String
+  url         String
+  createdAt   DateTime @default(now())
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+
+  @@index([emergencyId])
+  @@map("emergency_images")
+}
+
+// ======================================================
+// MODULE 1 — CITIZEN MEDICAL PROFILE
+// ======================================================
+
+model MedicalProfile {
+  id           String   @id @default(uuid())
+  citizenId    String   @unique
+  bloodGroup   String?
+  conditions   String[] @default([])
+  allergies    String[] @default([])
+  medications  String[] @default([])
+  medicalNotes String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizen Citizen @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@map("medical_profiles")
+}
+
+
+model EmergencyAssessment {
+  id                String   @id @default(uuid())
+  emergencyId       String   @unique
+  patientConscious  Boolean?
+  breathingNormally Boolean?
+  severeBleeding    Boolean?
+  immediateDanger   Boolean?
+  additionalDetails String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+
+  @@map("emergency_assessments")
+}
+
+
+model AwarenessArticle {
+  id             String            @id @default(uuid())
+  title          String
+  summary        String?
+  content        String
+  category       AwarenessCategory
+  language       String            @default("en")
+  source         String?
+  isApproved     Boolean           @default(false)
+  isPublished    Boolean           @default(false)
+  approvedBy     String?
+  approvedAt     DateTime?
+  publishedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([category, isPublished, isApproved])
+  @@index([language])
+  @@map("awareness_articles")
+}
+
