@@ -1,0 +1,459 @@
+{
+  "questions": [
+    {
+      "code": "conscious",
+      "prompt": "Awake and responding?",
+      "options": [
+        "yes",
+        "no",
+        "unknown"
+      ]
+    },
+    {
+      "code": "breathing",
+      "prompt": "Breathing",
+      "options": [
+        "normal",
+        "difficult",
+        "absent",
+        "unknown"
+      ]
+    },
+    {
+      "code": "bleeding",
+      "prompt": "Heavy bleeding that will not stop?",
+      "options": [
+        "yes",
+        "no",
+        "unknown"
+      ]
+    },
+    {
+      "code": "accidentType",
+      "prompt": "Emergency type",
+      "options": [
+        "road accident",
+        "chest pain",
+        "fire",
+        "collapse",
+        "trapped",
+        "snake bite",
+        "poisoning",
+        "labour",
+        "pregnancy problem",
+        "broken bone",
+        "minor injury",
+        "stable transport only",
+        "other",
+        "unknown"
+      ]
+    },
+    {
+      "code": "canMove",
+      "prompt": "Can the patient move?",
+      "options": [
+        "yes",
+        "no",
+        "unknown"
+      ],
+      "when": "road accident"
+    },
+    {
+      "code": "sweating",
+      "prompt": "Sweating?",
+      "options": [
+        "yes",
+        "no",
+        "unknown"
+      ],
+      "when": "chest pain"
+    }
+  ],
+  "version": "srs-prototype-1",
+  "seed": 1122,
+  "unique": 1680,
+  "duplicates": 0,
+  "matches": [
+    "R1",
+    "R10",
+    "R11",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9"
+  ],
+  "distribution": {
+    "test": {
+      "P1": 226,
+      "P2": 34,
+      "P3": 1
+    },
+    "train": {
+      "P1": 679,
+      "P2": 104,
+      "P3": 1
+    },
+    "validation": {
+      "P1": 226,
+      "P2": 34,
+      "P3": 0
+    }
+  },
+  "review": 375,
+  "modelName": "Decision Tree",
+  "modelVersion": "Decision Tree@sim1-d91d043e83",
+  "sha256": "d91d043e83e875b263acf51d47550895ad64be7adc8caefb893546c7aaeec727",
+  "trained": "2026-12-13T17:06:26.639781+00:00",
+  "datasetVersion": "srs-prototype-1-grid1",
+  "labels": {
+    "P1": "Critical",
+    "P2": "Urgent",
+    "P3": "Non-urgent"
+  },
+  "validation": {
+    "Decision Tree": {
+      "accuracy": 1.0,
+      "classes": {
+        "P1": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 0.0
+        }
+      },
+      "macro": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          0,
+          34,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": 3.8797499728389084
+    },
+    "Random Forest": {
+      "accuracy": 1.0,
+      "classes": {
+        "P1": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 0.0
+        }
+      },
+      "macro": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          0,
+          34,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": 21.359300066251308
+    },
+    "Logistic Regression": {
+      "accuracy": 1.0,
+      "classes": {
+        "P1": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 0.0
+        }
+      },
+      "macro": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          0,
+          34,
+          0
+        ],
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": 7.76810001116246
+    }
+  },
+  "test": {
+    "Decision Tree": {
+      "accuracy": 0.9961685823754789,
+      "classes": {
+        "P1": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 0.9714285714285714,
+          "recall": 1.0,
+          "f1-score": 0.9855072463768116,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        }
+      },
+      "macro": {
+        "precision": 0.6571428571428571,
+        "recall": 0.6666666666666666,
+        "f1-score": 0.6618357487922705
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          0,
+          34,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": 12.089850031770766
+    },
+    "Random Forest": {
+      "accuracy": 0.9923371647509579,
+      "classes": {
+        "P1": {
+          "precision": 0.9912280701754386,
+          "recall": 1.0,
+          "f1-score": 0.9955947136563876,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 1.0,
+          "recall": 0.9705882352941176,
+          "f1-score": 0.9850746268656716,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        }
+      },
+      "macro": {
+        "precision": 0.6637426900584795,
+        "recall": 0.6568627450980392,
+        "f1-score": 0.6602231135073531
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          1,
+          33,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": 42.45215002447367
+    },
+    "Logistic Regression": {
+      "accuracy": 0.9961685823754789,
+      "classes": {
+        "P1": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 0.9714285714285714,
+          "recall": 1.0,
+          "f1-score": 0.9855072463768116,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1-score": 0.0,
+          "support": 1.0
+        }
+      },
+      "macro": {
+        "precision": 0.6571428571428571,
+        "recall": 0.6666666666666666,
+        "f1-score": 0.6618357487922705
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          0,
+          34,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": 10.80819999333471
+    },
+    "Rule baseline": {
+      "accuracy": 1.0,
+      "classes": {
+        "P1": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 226.0
+        },
+        "P2": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 34.0
+        },
+        "P3": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 1.0
+        }
+      },
+      "macro": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0
+      },
+      "matrix": [
+        [
+          226,
+          0,
+          0
+        ],
+        [
+          0,
+          34,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "p1Recall": 1.0,
+      "under": 0,
+      "medianMs": null
+    }
+  },
+  "limitations": "Synthetic rule labels only. No clinical validation. Validation macro averages exclude absent P3. Only one test P3. Rule baseline defines the target."
+}

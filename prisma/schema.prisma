@@ -116,6 +116,8 @@ model User {
 
 /// Umair M8 | FR-ADM-01 FR-HOS-01 BR-11 | Station crew, dispatcher, hospital staff or global membership, retained when disabled
 model RoleGrant {
+  assessments Assessment[]
+  decisions TriageDecision[] @relation("TriageDecision_actor")
   id String @id @default(uuid()) @db.Uuid
   userId String @db.Uuid
   role Role
@@ -213,6 +215,7 @@ model Vehicle {
 
 /// Ali M3 | FR-CIT-03 FR-DSH-02 FR-DSH-09 FR-TRI-05 | Emergency intake, current location, coverage, assigned dispatcher and human decision
 model Incident {
+  assessments Assessment[] @relation("Assessment_incident")
   id String @id @default(uuid()) @db.Uuid
   requesterId String? @db.Uuid
   dispatcherId String? @db.Uuid
@@ -444,6 +447,7 @@ model Acknowledgment {
 
 /// Umair M8 | FR-ADM-06 BR-09 NFR-AUD-01 | Append-only sensitive read or write record with protected change data
 model AuditEntry {
+  decision TriageDecision? @relation("TriageDecision_audit")
   id String @id @default(uuid()) @db.Uuid
   actorId String? @db.Uuid
   action String
@@ -482,3 +486,112 @@ model Outbox {
   @@index([publishedAt, createdAt])
 }
 
+
+enum EvaluationStatus {
+  RECOMMENDED
+  INCOMPLETE
+  FAILED
+}
+
+model RuleSet {
+  id String @id @default(uuid()) @db.Uuid
+  version String @unique
+  reviewRef String?
+  approvedAt DateTime? @db.Timestamptz(3)
+  activatedAt DateTime? @db.Timestamptz(3)
+  retiredAt DateTime? @db.Timestamptz(3)
+  viaQuestion_set Question[] @relation("Question_set")
+  viaTriageRule_set TriageRule[] @relation("TriageRule_set")
+  viaAssessment_set Assessment[] @relation("Assessment_set")
+}
+
+model Question {
+  id String @id @default(uuid()) @db.Uuid
+  setId String @db.Uuid
+  code String
+  prompt String
+  answerSchema Json
+  ordinal Int
+  set RuleSet @relation("Question_set", fields: [setId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  viaAnswer_question Answer[] @relation("Answer_question")
+  @@unique([setId, code])
+  @@unique([setId, ordinal])
+}
+
+model TriageRule {
+  id String @id @default(uuid()) @db.Uuid
+  setId String @db.Uuid
+  code String
+  precedence Int
+  predicate Json
+  severity Severity
+  services Service[]
+  reason String
+  set RuleSet @relation("TriageRule_set", fields: [setId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  viaTriageRecommendation_rule TriageRecommendation[] @relation("TriageRecommendation_rule")
+  @@unique([setId, code])
+  @@unique([setId, precedence])
+}
+
+model Assessment {
+  status EvaluationStatus
+  authorId String @db.Uuid
+  author RoleGrant @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([authorId])
+  id String @id @default(uuid()) @db.Uuid
+  incidentId String @db.Uuid
+  setId String @db.Uuid
+  revision Int
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+  incident Incident @relation("Assessment_incident", fields: [incidentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  set RuleSet @relation("Assessment_set", fields: [setId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  viaAnswer_assessment Answer[] @relation("Answer_assessment")
+  viaTriageRecommendation_assessment TriageRecommendation? @relation("TriageRecommendation_assessment")
+  viaTriageDecision_assessment TriageDecision[] @relation("TriageDecision_assessment")
+  @@index([setId])
+  @@unique([incidentId, revision])
+}
+
+model Answer {
+  id String @id @default(uuid()) @db.Uuid
+  assessmentId String @db.Uuid
+  questionId String @db.Uuid
+  value Bytes
+  assessment Assessment @relation("Answer_assessment", fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  question Question @relation("Answer_question", fields: [questionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([questionId])
+  @@unique([assessmentId, questionId])
+}
+
+model TriageRecommendation {
+  id String @id @default(uuid()) @db.Uuid
+  assessmentId String @unique @db.Uuid
+  ruleId String? @db.Uuid
+  severity Severity
+  services Service[]
+  matchedCodes String[]
+  reason String
+  evaluatedAt DateTime @default(now()) @db.Timestamptz(3)
+  modelVersion String?
+  modelSeverity Severity?
+  assessment Assessment @relation("TriageRecommendation_assessment", fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rule TriageRule? @relation("TriageRecommendation_rule", fields: [ruleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([ruleId])
+}
+
+model TriageDecision {
+  id String @id @default(uuid()) @db.Uuid
+  assessmentId String @db.Uuid
+  actorId String @db.Uuid
+  previous Severity?
+  final Severity
+  reasonCode String?
+  decidedAt DateTime @default(now()) @db.Timestamptz(3)
+  revision Int
+  auditId String @unique @db.Uuid
+  assessment Assessment @relation("TriageDecision_assessment", fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor RoleGrant @relation("TriageDecision_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  audit AuditEntry @relation("TriageDecision_audit", fields: [auditId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([actorId])
+  @@unique([assessmentId, revision])
+}

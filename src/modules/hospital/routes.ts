@@ -1,3 +1,4 @@
+import { triageRoutes } from "../triage/routes.js";
 import { hospitalHub } from "./live.js";
 import { inbox,operations } from "./operations.js";
 import { Router, type RequestHandler } from "express";
@@ -33,6 +34,7 @@ export function createPortal(url:string,secret:string) {
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store"); next();});
   const hub=hospitalHub(pool,secret);
   const auth=sessions(router,prisma,secret,()=>void hub.deliver());
+  triageRoutes(router,auth,pool);
   operations(router,auth,pool,hub.deliver);
   const base="/hospitals/:h";
 
