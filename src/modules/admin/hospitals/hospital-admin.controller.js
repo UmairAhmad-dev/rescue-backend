@@ -1,4 +1,4 @@
-import asyncHandler from "../../utils/asyncHandler.js";
+import asyncHandler from "../../../utils/asyncHandler.js";
 import { listHospitals, createHospitalWithAdmin, assignEmergencyToHospital } from "./hospital-admin.service.js";
 
 export const getHospitals = asyncHandler(async (_req, res) => {
