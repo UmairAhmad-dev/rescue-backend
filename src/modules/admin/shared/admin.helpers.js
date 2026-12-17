@@ -93,4 +93,14 @@ export const emergencyListInclude = {
     take: 1,
   },
   images: true,
+  assessment: {
+    select: {
+      patientConscious: true,
+      breathingNormally: true,
+      severeBleeding: true,
+      immediateDanger: true,
+      additionalDetails: true,
+      createdAt: true,
+    },
+  },
 };
