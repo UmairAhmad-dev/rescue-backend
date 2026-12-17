@@ -33,4 +33,21 @@ skills-lock.json
 # Database backups
 *.dump
 *.backup
+
+# Local credentials and signing material
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
 *.dpapi
+.npmrc
+.netrc
+id_rsa
+id_ed25519
+credentials*.json
+service-account*.json
+*firebase-adminsdk*.json
+secrets.*
+.aws/
+.ssh/
