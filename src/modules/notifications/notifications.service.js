@@ -12,38 +12,55 @@ const notificationSelect = {
   createdAt: true,
 };
 
-export const getMyNotifications = async (userId, page = 1, limit = 20) => {
-  const skip = (page - 1) * limit;
+function normalizePositiveInteger(value, fallback) {
+  const number = Number(value);
 
-  const [notifications, total, unreadCount] = await prisma.$transaction([
-    prisma.notification.findMany({
-      where: { userId },
-      select: notificationSelect,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take: limit,
-    }),
+  return Number.isSafeInteger(number) && number > 0
+    ? number
+    : fallback;
+}
 
-    prisma.notification.count({
-      where: { userId },
-    }),
+export const getMyNotifications = async (
+  userId,
+  page = 1,
+  limit = 20
+) => {
+  // Express query parameters may arrive as strings.
+  const safePage = normalizePositiveInteger(page, 1);
+  const safeLimit = normalizePositiveInteger(limit, 20);
 
-    prisma.notification.count({
-      where: {
-        userId,
-        isRead: false,
-      },
-    }),
-  ]);
+  const skip = (safePage - 1) * safeLimit;
+
+  const [notifications, total, unreadCount] =
+    await prisma.$transaction([
+      prisma.notification.findMany({
+        where: { userId },
+        select: notificationSelect,
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: safeLimit,
+      }),
+
+      prisma.notification.count({
+        where: { userId },
+      }),
+
+      prisma.notification.count({
+        where: {
+          userId,
+          isRead: false,
+        },
+      }),
+    ]);
 
   return {
     notifications,
     unreadCount,
     pagination: {
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
       total,
-      totalPages: Math.ceil(total / limit),
+      totalPages: Math.ceil(total / safeLimit),
     },
   };
 };
@@ -57,41 +74,35 @@ export const getUnreadNotificationCount = async (userId) => {
   });
 };
 
-export const markNotificationAsRead = async (userId, notificationId) => {
-  const result = await prisma.notification.updateMany({
+export const markNotificationAsRead = async (
+  userId,
+  notificationId
+) => {
+  const notification = await prisma.notification.findFirst({
     where: {
       id: notificationId,
       userId,
-      isRead: false,
+    },
+    select: notificationSelect,
+  });
+
+  if (!notification) {
+    throw ApiError.notFound(
+      "Notification not found",
+      "NOTIFICATION_NOT_FOUND"
+    );
+  }
+
+  if (notification.isRead) {
+    return notification;
+  }
+
+  return prisma.notification.update({
+    where: {
+      id: notificationId,
     },
     data: {
       isRead: true,
-    },
-  });
-
-  if (result.count === 0) {
-    const existing = await prisma.notification.findFirst({
-      where: {
-        id: notificationId,
-        userId,
-      },
-      select: notificationSelect,
-    });
-
-    if (!existing) {
-      throw ApiError.notFound(
-        "Notification not found",
-        "NOTIFICATION_NOT_FOUND"
-      );
-    }
-
-    return existing;
-  }
-
-  return prisma.notification.findFirst({
-    where: {
-      id: notificationId,
-      userId,
     },
     select: notificationSelect,
   });

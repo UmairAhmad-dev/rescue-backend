@@ -13,6 +13,17 @@ const medicalProfileSelect = {
   updatedAt: true,
 };
 
+const VALID_BLOOD_GROUPS = [
+  "A+",
+  "A-",
+  "B+",
+  "B-",
+  "AB+",
+  "AB-",
+  "O+",
+  "O-",
+];
+
 const getCitizenId = async (userId) => {
   const citizen = await prisma.citizen.findUnique({
     where: { userId },
@@ -41,26 +52,80 @@ export const getMedicalProfile = async (userId) => {
 export const saveMedicalProfile = async (userId, input) => {
   const citizenId = await getCitizenId(userId);
 
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw ApiError.badRequest(
+      "Invalid medical profile data",
+      "INVALID_MEDICAL_PROFILE"
+    );
+  }
+
   const data = {};
 
   if (input.bloodGroup !== undefined) {
-    data.bloodGroup = input.bloodGroup || null;
+    const bloodGroup = input.bloodGroup?.trim() || null;
+
+    if (
+      bloodGroup !== null &&
+      !VALID_BLOOD_GROUPS.includes(bloodGroup)
+    ) {
+      throw ApiError.badRequest(
+        "Select a valid blood group",
+        "INVALID_BLOOD_GROUP"
+      );
+    }
+
+    data.bloodGroup = bloodGroup;
   }
 
-  if (input.conditions !== undefined) {
-    data.conditions = input.conditions;
-  }
+  const arrayFields = [
+    "conditions",
+    "allergies",
+    "medications",
+  ];
 
-  if (input.allergies !== undefined) {
-    data.allergies = input.allergies;
-  }
+  for (const field of arrayFields) {
+    if (input[field] !== undefined) {
+      if (
+        !Array.isArray(input[field]) ||
+        input[field].length > 30 ||
+        !input[field].every(
+          (value) =>
+            typeof value === "string" &&
+            value.trim().length >= 1 &&
+            value.trim().length <= 100
+        )
+      ) {
+        throw ApiError.badRequest(
+          `${field} must contain valid text values`,
+          "INVALID_MEDICAL_PROFILE_FIELD"
+        );
+      }
 
-  if (input.medications !== undefined) {
-    data.medications = input.medications;
+      data[field] = input[field].map((value) => value.trim());
+    }
   }
 
   if (input.medicalNotes !== undefined) {
-    data.medicalNotes = input.medicalNotes || null;
+    if (
+      input.medicalNotes !== null &&
+      typeof input.medicalNotes !== "string"
+    ) {
+      throw ApiError.badRequest(
+        "Medical notes must be text",
+        "INVALID_MEDICAL_NOTES"
+      );
+    }
+
+    const medicalNotes = input.medicalNotes?.trim() || null;
+
+    if (medicalNotes && medicalNotes.length > 2000) {
+      throw ApiError.badRequest(
+        "Medical notes cannot exceed 2000 characters",
+        "INVALID_MEDICAL_NOTES"
+      );
+    }
+
+    data.medicalNotes = medicalNotes;
   }
 
   if (Object.keys(data).length === 0) {
@@ -72,11 +137,14 @@ export const saveMedicalProfile = async (userId, input) => {
 
   return prisma.medicalProfile.upsert({
     where: { citizenId },
+
     create: {
       citizenId,
       ...data,
     },
+
     update: data,
+
     select: medicalProfileSelect,
   });
 };
@@ -100,5 +168,7 @@ export const deleteMedicalProfile = async (userId) => {
     where: { citizenId },
   });
 
-  return { message: "Medical profile deleted successfully" };
+  return {
+    message: "Medical profile deleted successfully",
+  };
 };

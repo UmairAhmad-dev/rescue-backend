@@ -14,12 +14,24 @@ const articleSelect = {
   createdAt: true,
 };
 
+function normalizePositiveInteger(value, fallback) {
+  const number = Number(value);
+
+  return Number.isSafeInteger(number) && number > 0
+    ? number
+    : fallback;
+}
+
 export const getPublishedArticles = async ({
   category,
   language = "en",
   page = 1,
   limit = 10,
 }) => {
+  // Convert query values to actual numbers before using Prisma.
+  const safePage = normalizePositiveInteger(page, 1);
+  const safeLimit = normalizePositiveInteger(limit, 10);
+
   const where = {
     isApproved: true,
     isPublished: true,
@@ -27,27 +39,32 @@ export const getPublishedArticles = async ({
     ...(category ? { category } : {}),
   };
 
-  const skip = (page - 1) * limit;
+  const skip = (safePage - 1) * safeLimit;
 
   const [articles, total] = await prisma.$transaction([
     prisma.awarenessArticle.findMany({
       where,
       select: articleSelect,
-      orderBy: { publishedAt: "desc" },
+      orderBy: [
+        { publishedAt: "desc" },
+        { createdAt: "desc" },
+      ],
       skip,
-      take: limit,
+      take: safeLimit,
     }),
 
-    prisma.awarenessArticle.count({ where }),
+    prisma.awarenessArticle.count({
+      where,
+    }),
   ]);
 
   return {
     articles,
     pagination: {
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
       total,
-      totalPages: Math.ceil(total / limit),
+      totalPages: Math.ceil(total / safeLimit),
     },
   };
 };

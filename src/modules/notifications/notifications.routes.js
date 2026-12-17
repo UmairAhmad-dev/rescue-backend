@@ -26,7 +26,10 @@ router.get(
   listMyNotifications
 );
 
-router.get("/unread-count", getMyUnreadCount);
+router.get(
+  "/unread-count",
+  getMyUnreadCount
+);
 
 router.patch(
   "/read-all",

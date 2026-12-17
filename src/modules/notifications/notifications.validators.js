@@ -10,7 +10,7 @@ export const notificationIdRules = [
 export const notificationPaginationRules = [
   query("page")
     .optional()
-    .isInt({ min: 1 })
+    .isInt({ min: 1, max: 1000000 })
     .withMessage("Page must be a positive number")
     .toInt(),
 

@@ -8,6 +8,7 @@ import {
   deleteMedicalProfile,
 } from "./medical-profile.service.js";
 
+// Get logged-in citizen's medical profile
 export const getMyMedicalProfile = asyncHandler(async (req, res) => {
   const profile = await getMedicalProfile(req.user.id);
 
@@ -19,8 +20,12 @@ export const getMyMedicalProfile = asyncHandler(async (req, res) => {
   });
 });
 
+// Create or update logged-in citizen's medical profile
 export const saveMyMedicalProfile = asyncHandler(async (req, res) => {
-  const profile = await saveMedicalProfile(req.user.id, req.body);
+  const profile = await saveMedicalProfile(
+    req.user.id,
+    req.body
+  );
 
   sendSuccess(res, {
     message: "Medical profile saved successfully",
@@ -28,6 +33,7 @@ export const saveMyMedicalProfile = asyncHandler(async (req, res) => {
   });
 });
 
+// Delete logged-in citizen's medical profile
 export const deleteMyMedicalProfile = asyncHandler(async (req, res) => {
   const result = await deleteMedicalProfile(req.user.id);
 

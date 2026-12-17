@@ -4,13 +4,14 @@ import app from "./app.js";
 import prisma from "./config/prisma.js";
 
 const PORT = process.env.PORT || 5000;
+const HOST = "0.0.0.0";
 
-const server = app.listen(PORT, () => {
-  console.log(`Rescue 1122 Backend running on port ${PORT}`);
-  console.log(`Health check: http://localhost:${PORT}/api/health`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`Rescue 1122 Backend running on ${HOST}:${PORT}`);
+  console.log(`Local health check: http://localhost:${PORT}/api/health`);
+  console.log(`Mobile health check: http://192.168.1.8:${PORT}/api/health`);
 });
 
-// Graceful shutdown
 const shutdown = async () => {
   console.log("Shutting down server...");
 

@@ -50,6 +50,20 @@ export const errorHandler = (error, req, res, next) => {
     statusCode = 400;
     code = "INVALID_JSON";
     message = "Request body contains invalid JSON.";
+  } else if (
+    Number.isInteger(error.statusCode) &&
+    error.statusCode >= 400 &&
+    error.statusCode <= 599
+  ) {
+    // Handle service errors that use statusCode without ApiError.
+    statusCode = error.statusCode;
+    code =
+      error.code ||
+      (statusCode === 503
+        ? "SERVICE_UNAVAILABLE"
+        : "REQUEST_ERROR");
+    message = error.message || message;
+    details = error.details || null;
   }
 
   if (statusCode >= 500) {
@@ -72,5 +86,5 @@ export const errorHandler = (error, req, res, next) => {
     response.error.stack = error.stack;
   }
 
-  res.status(statusCode).json(response);
+  return res.status(statusCode).json(response);
 };

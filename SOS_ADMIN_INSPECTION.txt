@@ -1,0 +1,1371 @@
+﻿ADMIN SOS CODE INSPECTION
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\analytics\analytics.service.js
+========================================
+
+import prisma from "../../../config/prisma.js";
+
+const OPEN_STATUSES = [
+  "SUBMITTED",
+  "UNDER_REVIEW",
+  "AMBULANCE_ASSIGNED",
+  "AMBULANCE_ON_THE_WAY",
+  "AMBULANCE_ARRIVED",
+];
+
+export const getAnalyticsOverview = async () => {
+  const [
+    totalEmergencies,
+    totalCitizens,
+    totalUsers,
+    activeUsers,
+    statusGroups,
+    typeGroups,
+  ] = await Promise.all([
+    prisma.emergency.count(),
+    prisma.citizen.count(),
+    prisma.user.count(),
+    prisma.user.count({ where: { isActive: true } }),
+
+    prisma.emergency.groupBy({
+      by: ["status"],
+      _count: { _all: true },
+    }),
+
+    prisma.emergency.groupBy({
+      by: ["type"],
+      _count: { _all: true },
+    }),
+  ]);
+
+  // Build the current month and previous five months.
+  const now = new Date();
+  const startDate = new Date(
+    now.getFullYear(),
+    now.getMonth() - 5,
+    1
+  );
+  const endDate = new Date(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    1
+  );
+
+  // Fetch real emergency creation dates from the database.
+  const emergencies = await prisma.emergency.findMany({
+    where: {
+      createdAt: {
+        gte: startDate,
+        lt: endDate,
+      },
+    },
+    select: {
+      createdAt: true,
+    },
+  });
+
+  const monthlyCounts = new Map();
+
+  for (let i = 0; i < 6; i++) {
+    const monthDate = new Date(
+      now.getFullYear(),
+      now.getMonth() - 5 + i,
+      1
+    );
+
+    const month = [
+      monthDate.getFullYear(),
+      String(monthDate.getMonth() + 1).padStart(2, "0"),
+    ].join("-");
+
+    monthlyCounts.set(month, 0);
+  }
+
+  for (const emergency of emergencies) {
+    const date = emergency.createdAt;
+
+    const month = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+    ].join("-");
+
+    monthlyCounts.set(
+      month,
+      (monthlyCounts.get(month) || 0) + 1
+    );
+  }
+
+  const statusBreakdown = Object.fromEntries(
+    statusGroups.map((item) => [
+      item.status,
+      item._count._all,
+    ])
+  );
+
+  const typeBreakdown = Object.fromEntries(
+    typeGroups.map((item) => [
+      item.type,
+      item._count._all,
+    ])
+  );
+
+  const openEmergencies = OPEN_STATUSES.reduce(
+    (sum, status) =>
+      sum + (statusBreakdown[status] || 0),
+    0
+  );
+
+  return {
+    overview: {
+      totalEmergencies,
+      openEmergencies,
+      completedEmergencies:
+        statusBreakdown.COMPLETED || 0,
+      cancelledEmergencies:
+        statusBreakdown.CANCELLED || 0,
+      totalCitizens,
+      totalUsers,
+      activeUsers,
+    },
+
+    emergencyStatusBreakdown: statusBreakdown,
+    emergencyTypeBreakdown: typeBreakdown,
+
+    monthlyEmergencies: Array.from(
+      monthlyCounts,
+      ([month, total]) => ({
+        month,
+        total,
+      })
+    ),
+  };
+};
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\awareness\awareness.service.js
+========================================
+import prisma from "../../../config/prisma.js";
+import ApiError from "../../../utils/ApiError.js";
+import { parsePagination } from "../shared/admin.helpers.js";
+
+// 7. GET ALL AWARENESS ARTICLES (ADMIN)
+// ======================================================
+
+export const getAllAwarenessArticles = async (query = {}) => {
+  const { page, limit, skip } = parsePagination(query);
+
+  const where = {};
+
+  if (query.category) {
+    where.category = query.category;
+  }
+
+  if (query.search && String(query.search).trim()) {
+    const search = String(query.search).trim();
+
+    where.OR = [
+      {
+        title: {
+          contains: search,
+          mode: "insensitive",
+        },
+      },
+      {
+        summary: {
+          contains: search,
+          mode: "insensitive",
+        },
+      },
+    ];
+  }
+
+  if (query.approval === "approved") {
+    where.isApproved = true;
+  } else if (query.approval === "pending") {
+    where.isApproved = false;
+  }
+
+  if (query.publication === "published") {
+    where.isPublished = true;
+  } else if (query.publication === "unpublished") {
+    where.isPublished = false;
+  }
+
+  const [total, articles] = await Promise.all([
+    prisma.awarenessArticle.count({ where }),
+
+    prisma.awarenessArticle.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: {
+        createdAt: "desc",
+      },
+    }),
+  ]);
+
+  return {
+    articles,
+
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+};
+
+// ======================================================
+// 8. CREATE AWARENESS ARTICLE
+// ======================================================
+
+export const createAwarenessArticle = async (data) => {
+  const {
+    title,
+    summary,
+    content,
+    category,
+    language,
+    source,
+  } = data;
+
+  if (
+    !title?.trim() ||
+    !content?.trim() ||
+    !category
+  ) {
+    throw ApiError.badRequest(
+      "Title, content and category are required",
+      "ARTICLE_FIELDS_REQUIRED"
+    );
+  }
+
+  const categories = [
+    "EMERGENCY_GUIDE",
+    "FIRST_AID",
+    "APP_GUIDE",
+    "SAFETY_TIPS",
+  ];
+
+  if (!categories.includes(category)) {
+    throw ApiError.badRequest(
+      "Invalid awareness article category",
+      "INVALID_ARTICLE_CATEGORY"
+    );
+  }
+
+  return prisma.awarenessArticle.create({
+    data: {
+      title: title.trim(),
+      summary: summary?.trim() || null,
+      content: content.trim(),
+      category,
+      language: language?.trim() || "en",
+      source: source?.trim() || null,
+
+      // New articles require approval before publication.
+      isApproved: false,
+      isPublished: false,
+    },
+  });
+};
+
+// ======================================================
+// 9. UPDATE AWARENESS ARTICLE
+// ======================================================
+
+export const updateAwarenessArticle = async (articleId, data) => {
+  const existing = await prisma.awarenessArticle.findUnique({
+    where: {
+      id: articleId,
+    },
+  });
+
+  if (!existing) {
+    throw ApiError.notFound(
+      "Awareness article not found",
+      "ARTICLE_NOT_FOUND"
+    );
+  }
+
+  const allowedFields = [
+    "title",
+    "summary",
+    "content",
+    "category",
+    "language",
+    "source",
+  ];
+
+  const updateData = {};
+
+  for (const field of allowedFields) {
+    if (data[field] !== undefined) {
+      updateData[field] = data[field];
+    }
+  }
+
+  if (
+    updateData.title !== undefined &&
+    (!updateData.title || !updateData.title.trim())
+  ) {
+    throw ApiError.badRequest(
+      "Article title cannot be empty",
+      "INVALID_ARTICLE_TITLE"
+    );
+  }
+
+  if (
+    updateData.content !== undefined &&
+    (!updateData.content || !updateData.content.trim())
+  ) {
+    throw ApiError.badRequest(
+      "Article content cannot be empty",
+      "INVALID_ARTICLE_CONTENT"
+    );
+  }
+
+  if (updateData.category !== undefined) {
+    const categories = [
+      "EMERGENCY_GUIDE",
+      "FIRST_AID",
+      "APP_GUIDE",
+      "SAFETY_TIPS",
+    ];
+
+    if (!categories.includes(updateData.category)) {
+      throw ApiError.badRequest(
+        "Invalid awareness article category",
+        "INVALID_ARTICLE_CATEGORY"
+      );
+    }
+  }
+
+  if (updateData.title !== undefined) {
+    updateData.title = updateData.title.trim();
+  }
+
+  if (updateData.content !== undefined) {
+    updateData.content = updateData.content.trim();
+  }
+
+  if (updateData.summary !== undefined) {
+    updateData.summary = updateData.summary?.trim() || null;
+  }
+
+  if (updateData.language !== undefined) {
+    updateData.language = updateData.language.trim();
+  }
+
+  if (updateData.source !== undefined) {
+    updateData.source = updateData.source?.trim() || null;
+  }
+
+  // Editing an article invalidates its previous approval.
+  if (Object.keys(updateData).length > 0) {
+    updateData.isApproved = false;
+    updateData.isPublished = false;
+    updateData.approvedBy = null;
+    updateData.approvedAt = null;
+    updateData.publishedAt = null;
+  }
+
+  return prisma.awarenessArticle.update({
+    where: {
+      id: articleId,
+    },
+    data: updateData,
+  });
+};
+
+// ======================================================
+// 10. APPROVE AWARENESS ARTICLE
+// ======================================================
+
+export const approveAwarenessArticle = async (
+  articleId,
+  adminId
+) => {
+  const article = await prisma.awarenessArticle.findUnique({
+    where: {
+      id: articleId,
+    },
+  });
+
+  if (!article) {
+    throw ApiError.notFound(
+      "Awareness article not found",
+      "ARTICLE_NOT_FOUND"
+    );
+  }
+
+  return prisma.awarenessArticle.update({
+    where: {
+      id: articleId,
+    },
+    data: {
+      isApproved: true,
+      approvedBy: adminId,
+      approvedAt: new Date(),
+    },
+  });
+};
+
+// ======================================================
+// 11. PUBLISH AWARENESS ARTICLE
+// ======================================================
+
+export const publishAwarenessArticle = async (articleId) => {
+  const article = await prisma.awarenessArticle.findUnique({
+    where: {
+      id: articleId,
+    },
+  });
+
+  if (!article) {
+    throw ApiError.notFound(
+      "Awareness article not found",
+      "ARTICLE_NOT_FOUND"
+    );
+  }
+
+  if (!article.isApproved) {
+    throw ApiError.badRequest(
+      "Article must be approved before publication",
+      "ARTICLE_NOT_APPROVED"
+    );
+  }
+
+  return prisma.awarenessArticle.update({
+    where: {
+      id: articleId,
+    },
+    data: {
+      isPublished: true,
+      publishedAt: new Date(),
+    },
+  });
+};
+
+// ======================================================
+// 12. UNPUBLISH AWARENESS ARTICLE
+// ======================================================
+
+export const unpublishAwarenessArticle = async (articleId) => {
+  const article = await prisma.awarenessArticle.findUnique({
+    where: {
+      id: articleId,
+    },
+  });
+
+  if (!article) {
+    throw ApiError.notFound(
+      "Awareness article not found",
+      "ARTICLE_NOT_FOUND"
+    );
+  }
+
+  return prisma.awarenessArticle.update({
+    where: {
+      id: articleId,
+    },
+    data: {
+      isPublished: false,
+      publishedAt: null,
+    },
+  });
+};
+
+// ======================================================
+// 13. DELETE AWARENESS ARTICLE
+// ======================================================
+
+export const deleteAwarenessArticle = async (articleId) => {
+  const article = await prisma.awarenessArticle.findUnique({
+    where: {
+      id: articleId,
+    },
+  });
+
+  if (!article) {
+    throw ApiError.notFound(
+      "Awareness article not found",
+      "ARTICLE_NOT_FOUND"
+    );
+  }
+
+  await prisma.awarenessArticle.delete({
+    where: {
+      id: articleId,
+    },
+  });
+
+  return {
+    id: articleId,
+  };
+};
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\citizens\citizens.service.js
+========================================
+import prisma from "../../../config/prisma.js";
+import ApiError from "../../../utils/ApiError.js";
+import { parsePagination } from "../shared/admin.helpers.js";
+
+// 5. GET ALL CITIZENS
+// ======================================================
+
+export const getAllCitizens = async (query = {}) => {
+  const { page, limit, skip } = parsePagination(query);
+
+  const where = {};
+
+  if (query.search && String(query.search).trim()) {
+    const search = String(query.search).trim();
+
+    where.OR = [
+      {
+        fullName: {
+          contains: search,
+          mode: "insensitive",
+        },
+      },
+      {
+        address: {
+          contains: search,
+          mode: "insensitive",
+        },
+      },
+      {
+        user: {
+          is: {
+            phone: {
+              contains: search,
+            },
+          },
+        },
+      },
+      {
+        user: {
+          is: {
+            email: {
+              contains: search,
+              mode: "insensitive",
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  const [total, citizens] = await Promise.all([
+    prisma.citizen.count({ where }),
+
+    prisma.citizen.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: {
+        createdAt: "desc",
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            createdAt: true,
+          },
+        },
+        _count: {
+          select: {
+            emergencies: true,
+            emergencyContacts: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    citizens: citizens.map((citizen) => ({
+      id: citizen.id,
+      fullName: citizen.fullName,
+      address: citizen.address,
+      emergencyContactNumber: citizen.emergencyContactNumber,
+      profileImageUrl: citizen.profileImageUrl,
+      createdAt: citizen.createdAt,
+      user: citizen.user,
+      totalEmergencies: citizen._count.emergencies,
+      totalEmergencyContacts: citizen._count.emergencyContacts,
+    })),
+
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+};
+
+// ======================================================
+// 6. GET CITIZEN DETAILS
+// ======================================================
+
+export const getCitizenDetails = async (citizenId) => {
+  const citizen = await prisma.citizen.findUnique({
+    where: {
+      id: citizenId,
+    },
+
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          isActive: true,
+          createdAt: true,
+        },
+      },
+
+      emergencyContacts: true,
+      medicalProfile: true,
+
+      emergencies: {
+        orderBy: {
+          createdAt: "desc",
+        },
+        take: 20,
+        select: {
+          id: true,
+          referenceNumber: true,
+          type: true,
+          status: true,
+          description: true,
+          affectedCount: true,
+          createdAt: true,
+        },
+      },
+
+      _count: {
+        select: {
+          emergencies: true,
+        },
+      },
+    },
+  });
+
+  if (!citizen) {
+    throw ApiError.notFound(
+      "Citizen record not found",
+      "CITIZEN_NOT_FOUND"
+    );
+  }
+
+  return {
+    id: citizen.id,
+    fullName: citizen.fullName,
+    address: citizen.address,
+    emergencyContactNumber: citizen.emergencyContactNumber,
+    profileImageUrl: citizen.profileImageUrl,
+    createdAt: citizen.createdAt,
+
+    user: citizen.user,
+    emergencyContacts: citizen.emergencyContacts,
+    medicalProfile: citizen.medicalProfile,
+
+    totalEmergencies: citizen._count.emergencies,
+    recentEmergencies: citizen.emergencies,
+  };
+};
+
+// ======================================================
+
+
+
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\dashboard\dashboard.service.js
+========================================
+import { emergencyListInclude, getLatestLocation } from "../shared/admin.helpers.js";
+import prisma from "../../../config/prisma.js";
+import { EMERGENCY_STATUSES } from "../shared/admin.helpers.js";
+
+// 1. ADMIN DASHBOARD
+// ======================================================
+
+export const getDashboardStats = async () => {
+  const [
+    totalEmergencies,
+    totalCitizens,
+    totalUsers,
+    activeUsers,
+    totalArticles,
+    publishedArticles,
+    emergencyGroups,
+    recentEmergencies,
+  ] = await Promise.all([
+    prisma.emergency.count(),
+
+    prisma.citizen.count(),
+
+    prisma.user.count(),
+
+    prisma.user.count({
+      where: { isActive: true },
+    }),
+
+    prisma.awarenessArticle.count(),
+
+    prisma.awarenessArticle.count({
+      where: {
+        isApproved: true,
+        isPublished: true,
+      },
+    }),
+
+    prisma.emergency.groupBy({
+      by: ["status"],
+      _count: {
+        _all: true,
+      },
+    }),
+
+    prisma.emergency.findMany({
+      take: 8,
+      orderBy: {
+        createdAt: "desc",
+      },
+      include: emergencyListInclude,
+    }),
+  ]);
+
+  const statusCounts = Object.fromEntries(
+    EMERGENCY_STATUSES.map((status) => [status, 0])
+  );
+
+  for (const group of emergencyGroups) {
+    statusCounts[group.status] = group._count._all;
+  }
+
+  const openStatuses = [
+    "SUBMITTED",
+    "UNDER_REVIEW",
+    "AMBULANCE_ASSIGNED",
+    "AMBULANCE_ON_THE_WAY",
+    "AMBULANCE_ARRIVED",
+  ];
+
+  const openEmergencies = openStatuses.reduce(
+    (total, status) => total + statusCounts[status],
+    0
+  );
+
+  return {
+    overview: {
+      totalEmergencies,
+      openEmergencies,
+      completedEmergencies: statusCounts.COMPLETED,
+      cancelledEmergencies: statusCounts.CANCELLED,
+      totalCitizens,
+      totalUsers,
+      activeUsers,
+      totalArticles,
+      publishedArticles,
+    },
+
+    emergencyStatusBreakdown: statusCounts,
+
+    recentEmergencies: recentEmergencies.map((emergency) => ({
+      id: emergency.id,
+      referenceNumber: emergency.referenceNumber,
+      type: emergency.type,
+      status: emergency.status,
+      description: emergency.description,
+      affectedCount: emergency.affectedCount,
+      createdAt: emergency.createdAt,
+      citizen: {
+        id: emergency.citizen.id,
+        fullName: emergency.citizen.fullName,
+        phone: emergency.citizen.user.phone,
+        email: emergency.citizen.user.email,
+      },
+      location: getLatestLocation(emergency.locations),
+    })),
+  };
+};
+
+// ======================================================
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\emergencies\emergencies.controller.js
+========================================
+import asyncHandler from "../../../utils/asyncHandler.js";
+import {
+  getAllEmergencies,
+  getEmergencyDetails,
+  updateEmergencyStatus,
+} from "./emergencies.service.js";
+
+export const getEmergencies = asyncHandler(async (req, res) => {
+  const data = await getAllEmergencies(req.query);
+  res.status(200).json({
+    success: true,
+    message: "Emergencies retrieved successfully",
+    data,
+  });
+});
+
+export const getEmergency = asyncHandler(async (req, res) => {
+  const data = await getEmergencyDetails(req.params.id);
+  res.status(200).json({
+    success: true,
+    message: "Emergency details retrieved successfully",
+    data,
+  });
+});
+
+export const changeEmergencyStatus = asyncHandler(async (req, res) => {
+  const { status } = req.body;
+
+  if (!status || typeof status !== "string") {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "STATUS_REQUIRED",
+        message: "A valid emergency status is required",
+      },
+    });
+  }
+
+  const data = await updateEmergencyStatus(
+    req.params.id,
+    status,
+    req.user.id
+  );
+
+  res.status(200).json({
+    success: true,
+    message: data.message,
+    data,
+  });
+});
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\emergencies\emergencies.routes.js
+========================================
+import express from "express";
+import {
+  getEmergencies,
+  getEmergency,
+  changeEmergencyStatus,
+} from "./emergencies.controller.js";
+
+const router = express.Router();
+
+router.get("/", getEmergencies);
+router.get("/:id", getEmergency);
+router.patch("/:id/status", changeEmergencyStatus);
+
+export default router;
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\emergencies\emergencies.service.js
+========================================
+import prisma from "../../../config/prisma.js";
+import ApiError from "../../../utils/ApiError.js";
+import {
+  EMERGENCY_STATUSES,
+  EMERGENCY_TYPES,
+  STATUS_TRANSITIONS,
+  STATUS_NOTIFICATION,
+  parsePagination,
+  getLatestLocation,
+  emergencyListInclude,
+} from "../shared/admin.helpers.js";
+
+// 2. GET ALL EMERGENCIES
+// ======================================================
+
+export const getAllEmergencies = async (query = {}) => {
+  const { page, limit, skip } = parsePagination(query);
+
+  const where = {};
+
+  if (query.status) {
+    if (!EMERGENCY_STATUSES.includes(query.status)) {
+      throw ApiError.badRequest(
+        "Invalid emergency status",
+        "INVALID_STATUS"
+      );
+    }
+
+    where.status = query.status;
+  }
+
+  if (query.type) {
+    if (!EMERGENCY_TYPES.includes(query.type)) {
+      throw ApiError.badRequest(
+        "Invalid emergency type",
+        "INVALID_EMERGENCY_TYPE"
+      );
+    }
+
+    where.type = query.type;
+  }
+
+  if (query.search && String(query.search).trim()) {
+    const search = String(query.search).trim();
+
+    where.OR = [
+      {
+        referenceNumber: {
+          contains: search,
+          mode: "insensitive",
+        },
+      },
+      {
+        description: {
+          contains: search,
+          mode: "insensitive",
+        },
+      },
+      {
+        citizen: {
+          is: {
+            fullName: {
+              contains: search,
+              mode: "insensitive",
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  const [total, emergencies] = await Promise.all([
+    prisma.emergency.count({ where }),
+
+    prisma.emergency.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: {
+        createdAt: "desc",
+      },
+      include: emergencyListInclude,
+    }),
+  ]);
+
+  return {
+    emergencies: emergencies.map((emergency) => ({
+      id: emergency.id,
+      referenceNumber: emergency.referenceNumber,
+      type: emergency.type,
+      status: emergency.status,
+      description: emergency.description,
+      affectedCount: emergency.affectedCount,
+      createdAt: emergency.createdAt,
+      updatedAt: emergency.updatedAt,
+
+      citizen: {
+        id: emergency.citizen.id,
+        fullName: emergency.citizen.fullName,
+        phone: emergency.citizen.user.phone,
+        email: emergency.citizen.user.email,
+        address: emergency.citizen.address,
+      },
+
+      location: getLatestLocation(emergency.locations),
+      images: emergency.images,
+    })),
+
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+};
+
+// ======================================================
+// 3. GET EMERGENCY DETAILS
+// ======================================================
+
+export const getEmergencyDetails = async (emergencyId) => {
+  const emergency = await prisma.emergency.findUnique({
+    where: {
+      id: emergencyId,
+    },
+
+    include: {
+      citizen: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              phone: true,
+              isActive: true,
+              createdAt: true,
+            },
+          },
+
+          emergencyContacts: true,
+        },
+      },
+
+      locations: {
+        orderBy: {
+          recordedAt: "desc",
+        },
+      },
+
+      images: {
+        orderBy: {
+          createdAt: "desc",
+        },
+      },
+
+      assessment: true,
+    },
+  });
+
+  if (!emergency) {
+    throw ApiError.notFound(
+      "Emergency record not found",
+      "EMERGENCY_NOT_FOUND"
+    );
+  }
+
+  const result = {
+    id: emergency.id,
+    referenceNumber: emergency.referenceNumber,
+    type: emergency.type,
+    status: emergency.status,
+    description: emergency.description,
+    affectedCount: emergency.affectedCount,
+    createdAt: emergency.createdAt,
+    updatedAt: emergency.updatedAt,
+    cancelledAt: emergency.cancelledAt,
+    cancelReason: emergency.cancelReason,
+
+    citizen: {
+      id: emergency.citizen.id,
+      fullName: emergency.citizen.fullName,
+      address: emergency.citizen.address,
+      emergencyContactNumber:
+        emergency.citizen.emergencyContactNumber,
+      profileImageUrl: emergency.citizen.profileImageUrl,
+      user: emergency.citizen.user,
+      emergencyContacts: emergency.citizen.emergencyContacts,
+    },
+
+    locations: emergency.locations,
+    images: emergency.images,
+
+    medicalInformationAvailable: emergency.medicalInfoConsent,
+  };
+
+  // Only expose emergency medical information when consent exists.
+  if (emergency.medicalInfoConsent) {
+    result.patient = {
+      name: emergency.patientName,
+      age: emergency.patientAge,
+      notes: emergency.patientNotes,
+    };
+
+    result.assessment = emergency.assessment;
+  }
+
+  return result;
+};
+
+// ======================================================
+// 4. UPDATE EMERGENCY STATUS
+// ======================================================
+
+export const updateEmergencyStatus = async (
+  emergencyId,
+  newStatus,
+  adminId
+) => {
+  if (!EMERGENCY_STATUSES.includes(newStatus)) {
+    throw ApiError.badRequest(
+      "Invalid emergency status",
+      "INVALID_STATUS"
+    );
+  }
+
+  const emergency = await prisma.emergency.findUnique({
+    where: {
+      id: emergencyId,
+    },
+
+    include: {
+      citizen: {
+        select: {
+          userId: true,
+        },
+      },
+    },
+  });
+
+  if (!emergency) {
+    throw ApiError.notFound(
+      "Emergency record not found",
+      "EMERGENCY_NOT_FOUND"
+    );
+  }
+
+  const allowedTransitions = STATUS_TRANSITIONS[emergency.status];
+
+  if (!allowedTransitions.includes(newStatus)) {
+    throw ApiError.badRequest(
+      `Cannot change emergency status from ${emergency.status} to ${newStatus}`,
+      "INVALID_STATUS_TRANSITION"
+    );
+  }
+
+  const notification = STATUS_NOTIFICATION[newStatus];
+
+  const updatedEmergency = await prisma.$transaction(async (tx) => {
+    const updated = await tx.emergency.update({
+      where: {
+        id: emergencyId,
+      },
+
+      data: {
+        status: newStatus,
+
+        ...(newStatus === "CANCELLED"
+          ? { cancelledAt: new Date() }
+          : {}),
+      },
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: emergency.citizen.userId,
+        emergencyId: emergency.id,
+        type: notification.type,
+        title: notification.title,
+        body: notification.body,
+      },
+    });
+
+    return updated;
+  });
+
+  return {
+    emergency: updatedEmergency,
+    message: "Emergency status updated and citizen notified",
+    updatedBy: adminId,
+  };
+};
+
+
+
+// ======================================================
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\shared\admin.helpers.js
+========================================
+export const EMERGENCY_STATUSES = [
+  "SUBMITTED",
+  "UNDER_REVIEW",
+  "AMBULANCE_ASSIGNED",
+  "AMBULANCE_ON_THE_WAY",
+  "AMBULANCE_ARRIVED",
+  "COMPLETED",
+  "CANCELLED",
+];
+
+export const EMERGENCY_TYPES = [
+  "MEDICAL",
+  "ROAD_ACCIDENT",
+  "FIRE",
+  "RESCUE",
+  "OTHER",
+];
+
+export const STATUS_TRANSITIONS = {
+  SUBMITTED: ["UNDER_REVIEW", "CANCELLED"],
+  UNDER_REVIEW: ["AMBULANCE_ASSIGNED", "CANCELLED"],
+  AMBULANCE_ASSIGNED: ["AMBULANCE_ON_THE_WAY", "CANCELLED"],
+  AMBULANCE_ON_THE_WAY: ["AMBULANCE_ARRIVED", "CANCELLED"],
+  AMBULANCE_ARRIVED: ["COMPLETED", "CANCELLED"],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+export const STATUS_NOTIFICATION = {
+  UNDER_REVIEW: {
+    type: "STATUS_UPDATE",
+    title: "Emergency Under Review",
+    body: "Your emergency request is being reviewed by the control room.",
+  },
+  AMBULANCE_ASSIGNED: {
+    type: "AMBULANCE_ASSIGNED",
+    title: "Ambulance Assigned",
+    body: "An ambulance has been assigned to your emergency.",
+  },
+  AMBULANCE_ON_THE_WAY: {
+    type: "AMBULANCE_DEPARTED",
+    title: "Ambulance On The Way",
+    body: "Your assigned ambulance is on its way.",
+  },
+  AMBULANCE_ARRIVED: {
+    type: "AMBULANCE_ARRIVED",
+    title: "Ambulance Arrived",
+    body: "The ambulance has arrived at the emergency location.",
+  },
+  COMPLETED: {
+    type: "STATUS_UPDATE",
+    title: "Emergency Completed",
+    body: "Your emergency request has been marked as completed.",
+  },
+  CANCELLED: {
+    type: "STATUS_UPDATE",
+    title: "Emergency Cancelled",
+    body: "Your emergency request has been cancelled.",
+  },
+};
+
+export const parsePagination = (query = {}) => {
+  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 10));
+
+  return {
+    page,
+    limit,
+    skip: (page - 1) * limit,
+  };
+};
+
+export const getLatestLocation = (locations) => {
+  if (!locations || locations.length === 0) return null;
+  return locations[0];
+};
+
+export const emergencyListInclude = {
+  citizen: {
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          isActive: true,
+        },
+      },
+    },
+  },
+  locations: {
+    orderBy: { recordedAt: "desc" },
+    take: 1,
+  },
+  images: true,
+};
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\admin.controller.js
+========================================
+
+export { dashboard } from "./dashboard/dashboard.controller.js";
+
+export {
+  getEmergencies,
+  getEmergency,
+  changeEmergencyStatus,
+} from "./emergencies/emergencies.controller.js";
+
+export {
+  getCitizens,
+  getCitizen,
+} from "./citizens/citizens.controller.js";
+
+export {
+  getAwarenessArticles,
+  createArticle,
+  updateArticle,
+  approveArticle,
+  publishArticle,
+  unpublishArticle,
+  deleteArticle,
+} from "./awareness/awareness.controller.js";
+
+export { analyticsOverview } from "./analytics/analytics.controller.js";
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\admin.routes.js
+========================================
+
+import express from "express";
+
+import dashboardRoutes from "./dashboard/dashboard.routes.js";
+import emergencyRoutes from "./emergencies/emergencies.routes.js";
+import citizenRoutes from "./citizens/citizens.routes.js";
+import awarenessRoutes from "./awareness/awareness.routes.js";
+import analyticsRoutes from "./analytics/analytics.routes.js";
+
+const router = express.Router();
+
+router.use("/dashboard", dashboardRoutes);
+router.use("/emergencies", emergencyRoutes);
+router.use("/citizens", citizenRoutes);
+router.use("/awareness", awarenessRoutes);
+router.use("/analytics", analyticsRoutes);
+
+export default router;
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\admin\admin.service.js
+========================================
+export { getDashboardStats } from "./dashboard/dashboard.service.js";
+export {
+  getAllEmergencies,
+  getEmergencyDetails,
+  updateEmergencyStatus,
+} from "./emergencies/emergencies.service.js";
+export {
+  getAllCitizens,
+  getCitizenDetails,
+} from "./citizens/citizens.service.js";
+export {
+  getAllAwarenessArticles,
+  createAwarenessArticle,
+  updateAwarenessArticle,
+  approveAwarenessArticle,
+  publishAwarenessArticle,
+  unpublishAwarenessArticle,
+  deleteAwarenessArticle,
+} from "./awareness/awareness.service.js";
+

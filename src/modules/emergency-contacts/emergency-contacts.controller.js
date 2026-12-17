@@ -9,6 +9,7 @@ import {
   deleteContact,
 } from "./emergency-contacts.service.js";
 
+// Get citizen's emergency contacts.
 export const listContacts = asyncHandler(async (req, res) => {
   const contacts = await getContacts(req.user.id);
 
@@ -18,6 +19,7 @@ export const listContacts = asyncHandler(async (req, res) => {
   });
 });
 
+// Add a new emergency contact.
 export const addContact = asyncHandler(async (req, res) => {
   const contact = await createContact(req.user.id, req.body);
 
@@ -28,6 +30,7 @@ export const addContact = asyncHandler(async (req, res) => {
   });
 });
 
+// Update an emergency contact.
 export const editContact = asyncHandler(async (req, res) => {
   const contact = await updateContact(
     req.user.id,
@@ -41,6 +44,7 @@ export const editContact = asyncHandler(async (req, res) => {
   });
 });
 
+// Delete an emergency contact.
 export const removeContact = asyncHandler(async (req, res) => {
   const result = await deleteContact(
     req.user.id,

@@ -8,6 +8,7 @@ import parseEmergencyAssessment from "../../middleware/parseEmergencyAssessment.
 
 import {
   createEmergencyRules,
+  offlineEmergencySyncRules,
   emergencyIdRules,
   historyRules,
   cancelEmergencyRules,
@@ -15,6 +16,7 @@ import {
 
 import {
   submitEmergency,
+  syncMyOfflineEmergency,
   listMyEmergencies,
   getMyEmergency,
   getMyEmergencyStatus,
@@ -23,9 +25,27 @@ import {
 
 const router = express.Router();
 
+// Only authenticated citizens can access these endpoints.
 router.use(authorize("CITIZEN"));
 
-// Submit a new emergency request
+// ======================================================
+// OFFLINE SOS SYNCHRONIZATION
+// POST /api/emergencies/sync
+// ======================================================
+
+router.post(
+  "/sync",
+  uploadEmergencyImages,
+  parseEmergencyAssessment,
+  validate(offlineEmergencySyncRules),
+  syncMyOfflineEmergency
+);
+
+// ======================================================
+// ONLINE SOS SUBMISSION
+// POST /api/emergencies
+// ======================================================
+
 router.post(
   "/",
   uploadEmergencyImages,
@@ -34,28 +54,44 @@ router.post(
   submitEmergency
 );
 
-// View the citizen's emergency history
+// ======================================================
+// EMERGENCY HISTORY
+// GET /api/emergencies
+// ======================================================
+
 router.get(
   "/",
   validate(historyRules),
   listMyEmergencies
 );
 
-// View a specific emergency's current status
+// ======================================================
+// EMERGENCY STATUS
+// GET /api/emergencies/:id/status
+// ======================================================
+
 router.get(
   "/:id/status",
   validate(emergencyIdRules),
   getMyEmergencyStatus
 );
 
-// Cancel an emergency
+// ======================================================
+// CANCEL EMERGENCY
+// PATCH /api/emergencies/:id/cancel
+// ======================================================
+
 router.patch(
   "/:id/cancel",
   validate(cancelEmergencyRules),
   cancelMyEmergency
 );
 
-// View complete details of a specific emergency
+// ======================================================
+// EMERGENCY DETAILS
+// GET /api/emergencies/:id
+// ======================================================
+
 router.get(
   "/:id",
   validate(emergencyIdRules),

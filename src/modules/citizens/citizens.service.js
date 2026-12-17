@@ -13,7 +13,6 @@ const profileSelect = {
   profileImageUrl: true,
   createdAt: true,
   updatedAt: true,
-
   user: {
     select: {
       id: true,
@@ -22,6 +21,57 @@ const profileSelect = {
       role: true,
     },
   },
+};
+
+const imageSelect = {
+  id: true,
+  fullName: true,
+  profileImageUrl: true,
+  updatedAt: true,
+};
+
+const getCitizen = async (userId) => {
+  const citizen = await prisma.citizen.findUnique({
+    where: { userId },
+    select: {
+      id: true,
+      profileImageUrl: true,
+    },
+  });
+
+  if (!citizen) {
+    throw ApiError.notFound(
+      "Citizen profile not found",
+      "CITIZEN_NOT_FOUND"
+    );
+  }
+
+  return citizen;
+};
+
+const deleteLocalProfileImage = async (imageUrl) => {
+  if (
+    typeof imageUrl !== "string" ||
+    !imageUrl.startsWith("/uploads/")
+  ) {
+    return;
+  }
+
+  const filename = path.basename(imageUrl);
+
+  if (!filename || filename === "." || filename === "..") {
+    return;
+  }
+
+  const filePath = path.resolve(process.cwd(), "uploads", filename);
+
+  try {
+    await fs.unlink(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      console.error("Could not delete profile image:", error);
+    }
+  }
 };
 
 export const getProfile = async (userId) => {
@@ -63,17 +113,7 @@ export const updateProfile = async (userId, input) => {
     );
   }
 
-  const citizen = await prisma.citizen.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
-
-  if (!citizen) {
-    throw ApiError.notFound(
-      "Citizen profile not found",
-      "CITIZEN_NOT_FOUND"
-    );
-  }
+  await getCitizen(userId);
 
   return prisma.citizen.update({
     where: { userId },
@@ -82,26 +122,8 @@ export const updateProfile = async (userId, input) => {
   });
 };
 
-
-const deleteLocalProfileImage = async (imageUrl) => {
-  if (!imageUrl || !imageUrl.startsWith("/uploads/")) {
-    return;
-  }
-
-  const filename = path.basename(imageUrl);
-  const filePath = path.resolve("uploads", filename);
-
-  try {
-    await fs.unlink(filePath);
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      console.error("Could not delete old profile image:", error);
-    }
-  }
-};
-
 export const uploadProfileImage = async (userId, file) => {
-  if (!file) {
+  if (!file || !file.filename) {
     throw ApiError.badRequest(
       "Please select a profile picture",
       "PROFILE_IMAGE_REQUIRED"
@@ -110,11 +132,15 @@ export const uploadProfileImage = async (userId, file) => {
 
   const citizen = await prisma.citizen.findUnique({
     where: { userId },
-    select: { id: true, profileImageUrl: true },
+    select: {
+      id: true,
+      profileImageUrl: true,
+    },
   });
 
   if (!citizen) {
     await deleteLocalProfileImage(`/uploads/${file.filename}`);
+
     throw ApiError.notFound(
       "Citizen profile not found",
       "CITIZEN_NOT_FOUND"
@@ -126,13 +152,10 @@ export const uploadProfileImage = async (userId, file) => {
   try {
     const updatedCitizen = await prisma.citizen.update({
       where: { userId },
-      data: { profileImageUrl: imageUrl },
-      select: {
-        id: true,
-        fullName: true,
-        profileImageUrl: true,
-        updatedAt: true,
+      data: {
+        profileImageUrl: imageUrl,
       },
+      select: imageSelect,
     });
 
     if (
@@ -150,17 +173,7 @@ export const uploadProfileImage = async (userId, file) => {
 };
 
 export const removeProfileImage = async (userId) => {
-  const citizen = await prisma.citizen.findUnique({
-    where: { userId },
-    select: { profileImageUrl: true },
-  });
-
-  if (!citizen) {
-    throw ApiError.notFound(
-      "Citizen profile not found",
-      "CITIZEN_NOT_FOUND"
-    );
-  }
+  const citizen = await getCitizen(userId);
 
   if (!citizen.profileImageUrl) {
     throw ApiError.badRequest(
@@ -171,13 +184,10 @@ export const removeProfileImage = async (userId) => {
 
   const updatedCitizen = await prisma.citizen.update({
     where: { userId },
-    data: { profileImageUrl: null },
-    select: {
-      id: true,
-      fullName: true,
-      profileImageUrl: true,
-      updatedAt: true,
+    data: {
+      profileImageUrl: null,
     },
+    select: imageSelect,
   });
 
   await deleteLocalProfileImage(citizen.profileImageUrl);

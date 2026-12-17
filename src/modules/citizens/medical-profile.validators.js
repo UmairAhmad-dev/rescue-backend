@@ -1,6 +1,17 @@
 
 import { body } from "express-validator";
 
+const BLOOD_GROUPS = [
+  "A+",
+  "A-",
+  "B+",
+  "B-",
+  "AB+",
+  "AB-",
+  "O+",
+  "O-",
+];
+
 const validateStringArray = (field) =>
   body(field)
     .optional()
@@ -21,18 +32,28 @@ const validateStringArray = (field) =>
     );
 
 export const saveMedicalProfileRules = [
+  // Blood group
   body("bloodGroup")
     .optional({ values: "falsy" })
     .trim()
-    .isIn(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"])
+    .isIn(BLOOD_GROUPS)
     .withMessage("Select a valid blood group"),
 
+  // Medical conditions
   validateStringArray("conditions"),
+
+  // Allergies
   validateStringArray("allergies"),
+
+  // Current medications
   validateStringArray("medications"),
 
+  // Additional medical notes
   body("medicalNotes")
     .optional({ values: "falsy" })
+    .isString()
+    .withMessage("Medical notes must be text")
+    .bail()
     .trim()
     .isLength({ max: 2000 })
     .withMessage("Medical notes cannot exceed 2000 characters"),

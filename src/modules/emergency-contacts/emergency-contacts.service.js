@@ -2,6 +2,16 @@
 import prisma from "../../config/prisma.js";
 import ApiError from "../../utils/ApiError.js";
 
+const contactSelect = {
+  id: true,
+  name: true,
+  phone: true,
+  relationship: true,
+  isPrimary: true,
+  createdAt: true,
+  updatedAt: true,
+};
+
 const getCitizenId = async (userId) => {
   const citizen = await prisma.citizen.findUnique({
     where: { userId },
@@ -18,16 +28,7 @@ const getCitizenId = async (userId) => {
   return citizen.id;
 };
 
-const contactSelect = {
-  id: true,
-  name: true,
-  phone: true,
-  relationship: true,
-  isPrimary: true,
-  createdAt: true,
-  updatedAt: true,
-};
-
+// Get all emergency contacts belonging to the logged-in citizen.
 export const getContacts = async (userId) => {
   const citizenId = await getCitizenId(userId);
 
@@ -41,11 +42,13 @@ export const getContacts = async (userId) => {
   });
 };
 
+// Add a new emergency contact.
 export const createContact = async (userId, input) => {
   const citizenId = await getCitizenId(userId);
   const isPrimary = input.isPrimary === true;
 
   return prisma.$transaction(async (tx) => {
+    // Only one contact can be primary.
     if (isPrimary) {
       await tx.emergencyContact.updateMany({
         where: { citizenId },
@@ -66,6 +69,7 @@ export const createContact = async (userId, input) => {
   });
 };
 
+// Update an existing emergency contact.
 export const updateContact = async (userId, contactId, input) => {
   const citizenId = await getCitizenId(userId);
 
@@ -74,6 +78,7 @@ export const updateContact = async (userId, contactId, input) => {
       id: contactId,
       citizenId,
     },
+    select: { id: true },
   });
 
   if (!existing) {
@@ -109,6 +114,7 @@ export const updateContact = async (userId, contactId, input) => {
   }
 
   return prisma.$transaction(async (tx) => {
+    // Make this contact the only primary contact.
     if (data.isPrimary === true) {
       await tx.emergencyContact.updateMany({
         where: {
@@ -127,6 +133,7 @@ export const updateContact = async (userId, contactId, input) => {
   });
 };
 
+// Delete an emergency contact belonging to the logged-in citizen.
 export const deleteContact = async (userId, contactId) => {
   const citizenId = await getCitizenId(userId);
 

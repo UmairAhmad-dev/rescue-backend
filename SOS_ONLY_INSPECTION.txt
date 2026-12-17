@@ -1,0 +1,1097 @@
+﻿RESCUE-IQ SOS BACKEND FILES
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\prisma\schema.prisma
+========================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ======================================================
+// SHARED ENUMS
+// ======================================================
+
+enum Role {
+  CITIZEN
+  DISPATCHER
+  PARAMEDIC
+  HOSPITAL
+  ADMIN
+}
+
+enum EmergencyType {
+  MEDICAL
+  ROAD_ACCIDENT
+  FIRE
+  RESCUE
+  OTHER
+}
+
+enum ReportingType {
+  SELF
+  SOMEONE_ELSE
+}
+
+enum EmergencyStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  AMBULANCE_ASSIGNED
+  AMBULANCE_ON_THE_WAY
+  AMBULANCE_ARRIVED
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationType {
+  EMERGENCY_CONFIRMED
+  AMBULANCE_ASSIGNED
+  AMBULANCE_DEPARTED
+  AMBULANCE_ARRIVED
+  STATUS_UPDATE
+  ANNOUNCEMENT
+}
+
+enum AwarenessCategory {
+  EMERGENCY_GUIDE
+  FIRST_AID
+  APP_GUIDE
+  SAFETY_TIPS
+}
+
+// ======================================================
+// SHARED MODELS
+// ======================================================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  phone        String   @unique
+  passwordHash String
+  role         Role     @default(CITIZEN)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizen       Citizen?
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Emergency {
+  id              String          @id @default(uuid())
+  referenceNumber String          @unique
+  citizenId       String
+
+  // Identifies whether the citizen reports their own emergency
+  // or an emergency involving another person.
+  reportingType ReportingType @default(SELF)
+
+  type          EmergencyType
+  status        EmergencyStatus @default(SUBMITTED)
+  description   String?
+  affectedCount Int             @default(1)
+  patientName   String?
+  patientAge    Int?
+  patientNotes  String?
+
+  // Medical information is stored as a snapshot so changes
+  // to the citizen's profile do not change past emergencies.
+  // Only populated for SELF emergencies with explicit consent.
+  patientMedicalSnapshot Json?
+
+  idempotencyKey String?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  medicalInfoConsent   Boolean   @default(false)
+  medicalInfoConsentAt DateTime?
+
+  assessment EmergencyAssessment?
+
+  citizen       Citizen             @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  locations     EmergencyLocation[]
+  images        EmergencyImage[]
+  notifications Notification[]
+
+  @@unique([citizenId, idempotencyKey])
+  @@index([citizenId, createdAt])
+  @@index([status])
+  @@index([reportingType])
+  @@map("emergencies")
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  userId      String
+  type        NotificationType
+  title       String
+  body        String
+  isRead      Boolean          @default(false)
+  emergencyId String?
+  createdAt   DateTime         @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emergency Emergency? @relation(fields: [emergencyId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+// ======================================================
+// MODULE 1 â€” CITIZEN MOBILE APPLICATION
+// ======================================================
+
+model Citizen {
+  id                     String   @id @default(uuid())
+  userId                 String   @unique
+  fullName               String
+  address                String
+  emergencyContactNumber String?
+  profileImageUrl        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emergencies       Emergency[]
+  emergencyContacts EmergencyContact[]
+  medicalProfile    MedicalProfile?
+
+  @@map("citizens")
+}
+
+model EmergencyContact {
+  id           String   @id @default(uuid())
+  citizenId    String
+  name         String
+  phone        String
+  relationship String?
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizen Citizen @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@index([citizenId])
+  @@map("emergency_contacts")
+}
+
+model EmergencyLocation {
+  id          String   @id @default(uuid())
+  emergencyId String
+  latitude    Float
+  longitude   Float
+  accuracy    Float?
+  address     String?
+  recordedAt  DateTime @default(now())
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+
+  @@index([emergencyId])
+  @@map("emergency_locations")
+}
+
+model EmergencyImage {
+  id          String   @id @default(uuid())
+  emergencyId String
+  url         String
+  createdAt   DateTime @default(now())
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+
+  @@index([emergencyId])
+  @@map("emergency_images")
+}
+
+// ======================================================
+// MODULE 1 â€” CITIZEN MEDICAL PROFILE
+// ======================================================
+
+model MedicalProfile {
+  id           String   @id @default(uuid())
+  citizenId    String   @unique
+  bloodGroup   String?
+  conditions   String[] @default([])
+  allergies    String[] @default([])
+  medications  String[] @default([])
+  medicalNotes String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizen Citizen @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@map("medical_profiles")
+}
+
+// ======================================================
+// EMERGENCY ASSESSMENT
+// ======================================================
+
+model EmergencyAssessment {
+  id                String   @id @default(uuid())
+  emergencyId       String   @unique
+  patientConscious  Boolean?
+  breathingNormally Boolean?
+  severeBleeding    Boolean?
+  immediateDanger   Boolean?
+  additionalDetails String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+
+  @@map("emergency_assessments")
+}
+
+// ======================================================
+// AWARENESS ARTICLES
+// ======================================================
+
+model AwarenessArticle {
+  id          String            @id @default(uuid())
+  title       String
+  summary     String?
+  content     String
+  category    AwarenessCategory
+  language    String            @default("en")
+  source      String?
+  isApproved  Boolean           @default(false)
+  isPublished Boolean           @default(false)
+  approvedBy  String?
+  approvedAt  DateTime?
+  publishedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([category, isPublished, isApproved])
+  @@index([language])
+  @@map("awareness_articles")
+}
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\emergencies\emergencies.service.js
+========================================
+
+import prisma from "../../config/prisma.js";
+import ApiError from "../../utils/ApiError.js";
+import crypto from "crypto";
+import fs from "fs/promises";
+
+const emergencySelect = {
+  id: true,
+  referenceNumber: true,
+  citizenId: true,
+  reportingType: true,
+  type: true,
+  status: true,
+  description: true,
+  affectedCount: true,
+  patientName: true,
+  patientAge: true,
+  patientNotes: true,
+  medicalInfoConsent: true,
+  medicalInfoConsentAt: true,
+  createdAt: true,
+  updatedAt: true,
+
+  locations: {
+    orderBy: { recordedAt: "desc" },
+    take: 1,
+    select: {
+      latitude: true,
+      longitude: true,
+      accuracy: true,
+      address: true,
+      recordedAt: true,
+    },
+  },
+
+  images: {
+    select: {
+      id: true,
+      url: true,
+      createdAt: true,
+    },
+  },
+
+  assessment: {
+    select: {
+      patientConscious: true,
+      breathingNormally: true,
+      severeBleeding: true,
+      immediateDanger: true,
+      additionalDetails: true,
+      createdAt: true,
+    },
+  },
+};
+
+const removeUploadedFiles = async (files = []) => {
+  await Promise.all(
+    files.map(async (file) => {
+      try {
+        await fs.unlink(file.path);
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          console.error("Could not remove uploaded file:", error);
+        }
+      }
+    })
+  );
+};
+
+const createReferenceNumber = () => {
+  const date = new Date()
+    .toISOString()
+    .slice(0, 10)
+    .replaceAll("-", "");
+
+  const random = crypto.randomBytes(4).toString("hex").toUpperCase();
+
+  return `R1122-${date}-${random}`;
+};
+
+const getCitizenId = async (userId) => {
+  const citizen = await prisma.citizen.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+
+  if (!citizen) {
+    throw ApiError.notFound(
+      "Citizen profile not found",
+      "CITIZEN_NOT_FOUND"
+    );
+  }
+
+  return citizen.id;
+};
+
+// Get the citizen's medical profile for a SELF emergency
+// only when the citizen has explicitly provided consent.
+const getPatientMedicalSnapshot = async (citizenId) => {
+  const medicalProfile = await prisma.medicalProfile.findUnique({
+    where: { citizenId },
+    select: {
+      bloodGroup: true,
+      conditions: true,
+      allergies: true,
+      medications: true,
+      medicalNotes: true,
+    },
+  });
+
+  if (!medicalProfile) {
+    return null;
+  }
+
+  return {
+    bloodGroup: medicalProfile.bloodGroup,
+    conditions: medicalProfile.conditions,
+    allergies: medicalProfile.allergies,
+    medications: medicalProfile.medications,
+    medicalNotes: medicalProfile.medicalNotes,
+    capturedAt: new Date().toISOString(),
+  };
+};
+
+export const createEmergency = async (userId, input, files = []) => {
+  try {
+    const citizenId = await getCitizenId(userId);
+
+    // Older app versions that do not send reportingType
+    // will continue to work with SELF as the default.
+    const reportingType = input.reportingType || "SELF";
+
+    if (!["SELF", "SOMEONE_ELSE"].includes(reportingType)) {
+      throw ApiError.badRequest(
+        "Reporting type must be SELF or SOMEONE_ELSE",
+        "INVALID_REPORTING_TYPE"
+      );
+    }
+
+    // Prevent duplicate emergency requests.
+    if (input.idempotencyKey) {
+      const existing = await prisma.emergency.findUnique({
+        where: {
+          citizenId_idempotencyKey: {
+            citizenId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+        select: emergencySelect,
+      });
+
+      if (existing) {
+        await removeUploadedFiles(files);
+        return existing;
+      }
+    }
+
+    const imageRecords = files.map((file) => ({
+      url: `/uploads/${file.filename}`,
+    }));
+
+    const assessment = input.assessment;
+    const hasAssessment =
+      assessment && Object.keys(assessment).length > 0;
+
+    // Medical information is shared only for SELF emergencies
+    // and only when explicit consent is provided.
+    const medicalInfoConsent =
+      reportingType === "SELF" &&
+      input.medicalInfoConsent === true;
+
+    let patientMedicalSnapshot = null;
+
+    if (medicalInfoConsent) {
+      patientMedicalSnapshot =
+        await getPatientMedicalSnapshot(citizenId);
+    }
+
+    const emergency = await prisma.emergency.create({
+      data: {
+        referenceNumber: createReferenceNumber(),
+        citizenId,
+        reportingType,
+        type: input.type,
+        description: input.description || null,
+        affectedCount: input.affectedCount ?? 1,
+        patientName: input.patientName || null,
+        patientAge: input.patientAge ?? null,
+        patientNotes: input.patientNotes || null,
+        idempotencyKey: input.idempotencyKey || null,
+
+        medicalInfoConsent,
+        medicalInfoConsentAt: medicalInfoConsent
+          ? new Date()
+          : null,
+
+        patientMedicalSnapshot,
+
+        locations: {
+          create: {
+            latitude: input.latitude,
+            longitude: input.longitude,
+            accuracy: input.accuracy ?? null,
+            address: input.address || null,
+          },
+        },
+
+        ...(hasAssessment
+          ? {
+              assessment: {
+                create: {
+                  patientConscious:
+                    assessment.patientConscious ?? null,
+                  breathingNormally:
+                    assessment.breathingNormally ?? null,
+                  severeBleeding:
+                    assessment.severeBleeding ?? null,
+                  immediateDanger:
+                    assessment.immediateDanger ?? null,
+                  additionalDetails:
+                    assessment.additionalDetails || null,
+                },
+              },
+            }
+          : {}),
+
+        images: {
+          create: imageRecords,
+        },
+      },
+
+      // Never expose patientMedicalSnapshot through the
+      // normal citizen emergency response.
+      select: emergencySelect,
+    });
+
+    return emergency;
+  } catch (error) {
+    await removeUploadedFiles(files);
+    throw error;
+  }
+};
+
+export const getEmergencyHistory = async (
+  userId,
+  page = 1,
+  limit = 10
+) => {
+  const citizenId = await getCitizenId(userId);
+  const skip = (page - 1) * limit;
+
+  const [emergencies, total] = await prisma.$transaction([
+    prisma.emergency.findMany({
+      where: { citizenId },
+      select: emergencySelect,
+      orderBy: { createdAt: "desc" },
+      skip,
+      take: limit,
+    }),
+
+    prisma.emergency.count({
+      where: { citizenId },
+    }),
+  ]);
+
+  return {
+    emergencies,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+};
+
+export const getEmergencyById = async (userId, emergencyId) => {
+  const citizenId = await getCitizenId(userId);
+
+  const emergency = await prisma.emergency.findFirst({
+    where: {
+      id: emergencyId,
+      citizenId,
+    },
+    select: emergencySelect,
+  });
+
+  if (!emergency) {
+    throw ApiError.notFound(
+      "Emergency request not found",
+      "EMERGENCY_NOT_FOUND"
+    );
+  }
+
+  return emergency;
+};
+
+export const getEmergencyStatus = async (userId, emergencyId) => {
+  const citizenId = await getCitizenId(userId);
+
+  const emergency = await prisma.emergency.findFirst({
+    where: {
+      id: emergencyId,
+      citizenId,
+    },
+    select: {
+      id: true,
+      referenceNumber: true,
+      type: true,
+      reportingType: true,
+      status: true,
+      createdAt: true,
+      updatedAt: true,
+      cancelledAt: true,
+      cancelReason: true,
+    },
+  });
+
+  if (!emergency) {
+    throw ApiError.notFound(
+      "Emergency request not found",
+      "EMERGENCY_NOT_FOUND"
+    );
+  }
+
+  return emergency;
+};
+
+export const cancelEmergency = async (
+  userId,
+  emergencyId,
+  reason
+) => {
+  const citizenId = await getCitizenId(userId);
+
+  const existing = await prisma.emergency.findFirst({
+    where: {
+      id: emergencyId,
+      citizenId,
+    },
+    select: {
+      id: true,
+      status: true,
+    },
+  });
+
+  if (!existing) {
+    throw ApiError.notFound(
+      "Emergency request not found",
+      "EMERGENCY_NOT_FOUND"
+    );
+  }
+
+  const cancellableStatuses = [
+    "SUBMITTED",
+    "UNDER_REVIEW",
+  ];
+
+  if (!cancellableStatuses.includes(existing.status)) {
+    throw ApiError.badRequest(
+      "This emergency cannot be cancelled because its response process has already progressed.",
+      "EMERGENCY_CANNOT_BE_CANCELLED"
+    );
+  }
+
+  const result = await prisma.emergency.updateMany({
+    where: {
+      id: emergencyId,
+      citizenId,
+      status: {
+        in: cancellableStatuses,
+      },
+    },
+
+    data: {
+      status: "CANCELLED",
+      cancelledAt: new Date(),
+      cancelReason: reason?.trim() || "Cancelled by citizen",
+    },
+  });
+
+  if (result.count === 0) {
+    throw ApiError.conflict(
+      "The emergency status changed. Refresh and try again.",
+      "EMERGENCY_STATUS_CHANGED"
+    );
+  }
+
+  return getEmergencyById(userId, emergencyId);
+};
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\emergencies\emergencies.controller.js
+========================================
+
+import asyncHandler from "../../utils/asyncHandler.js";
+import { sendSuccess } from "../../utils/response.js";
+
+import {
+  createEmergency,
+  getEmergencyHistory,
+  getEmergencyById,
+  getEmergencyStatus,
+  cancelEmergency,
+} from "./emergencies.service.js";
+
+// Submit emergency: SELF or SOMEONE_ELSE
+export const submitEmergency = asyncHandler(async (req, res) => {
+  const emergency = await createEmergency(
+    req.user.id,
+    req.body,
+    req.files || []
+  );
+
+  sendSuccess(res, {
+    statusCode: 201,
+    message: "Emergency request submitted successfully",
+    data: emergency,
+  });
+});
+
+// Get logged-in citizen's emergency history
+export const listMyEmergencies = asyncHandler(async (req, res) => {
+  const page = Number(req.query.page) || 1;
+  const limit = Number(req.query.limit) || 10;
+
+  const result = await getEmergencyHistory(
+    req.user.id,
+    page,
+    limit
+  );
+
+  sendSuccess(res, {
+    message: "Emergency history retrieved successfully",
+    data: result,
+  });
+});
+
+// Get complete details of one citizen emergency
+export const getMyEmergency = asyncHandler(async (req, res) => {
+  const emergency = await getEmergencyById(
+    req.user.id,
+    req.params.id
+  );
+
+  sendSuccess(res, {
+    message: "Emergency details retrieved successfully",
+    data: emergency,
+  });
+});
+
+// Get current emergency status
+export const getMyEmergencyStatus = asyncHandler(async (req, res) => {
+  const emergency = await getEmergencyStatus(
+    req.user.id,
+    req.params.id
+  );
+
+  sendSuccess(res, {
+    message: "Emergency status retrieved successfully",
+    data: emergency,
+  });
+});
+
+// Cancel an emergency request
+export const cancelMyEmergency = asyncHandler(async (req, res) => {
+  const emergency = await cancelEmergency(
+    req.user.id,
+    req.params.id,
+    req.body.reason
+  );
+
+  sendSuccess(res, {
+    message: "Emergency cancelled successfully",
+    data: emergency,
+  });
+});
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\emergencies\emergencies.routes.js
+========================================
+
+import express from "express";
+
+import { authorize } from "../../middleware/authorize.js";
+import { validate } from "../../middleware/validate.js";
+import { uploadEmergencyImages } from "../../middleware/upload.js";
+import parseEmergencyAssessment from "../../middleware/parseEmergencyAssessment.js";
+
+import {
+  createEmergencyRules,
+  emergencyIdRules,
+  historyRules,
+  cancelEmergencyRules,
+} from "./emergencies.validators.js";
+
+import {
+  submitEmergency,
+  listMyEmergencies,
+  getMyEmergency,
+  getMyEmergencyStatus,
+  cancelMyEmergency,
+} from "./emergencies.controller.js";
+
+const router = express.Router();
+
+// Only authenticated citizens can access these endpoints.
+router.use(authorize("CITIZEN"));
+
+// Submit emergency request.
+// Supports SELF and SOMEONE_ELSE reporting types.
+router.post(
+  "/",
+  uploadEmergencyImages,
+  parseEmergencyAssessment,
+  validate(createEmergencyRules),
+  submitEmergency
+);
+
+// Get emergency history.
+router.get(
+  "/",
+  validate(historyRules),
+  listMyEmergencies
+);
+
+// Get emergency status.
+router.get(
+  "/:id/status",
+  validate(emergencyIdRules),
+  getMyEmergencyStatus
+);
+
+// Cancel an emergency.
+router.patch(
+  "/:id/cancel",
+  validate(cancelEmergencyRules),
+  cancelMyEmergency
+);
+
+// Get emergency details.
+router.get(
+  "/:id",
+  validate(emergencyIdRules),
+  getMyEmergency
+);
+
+export default router;
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\emergencies\emergencies.validators.js
+========================================
+
+import { body, param, query } from "express-validator";
+
+const EMERGENCY_TYPES = [
+  "MEDICAL",
+  "ROAD_ACCIDENT",
+  "FIRE",
+  "RESCUE",
+  "OTHER",
+];
+
+const REPORTING_TYPES = [
+  "SELF",
+  "SOMEONE_ELSE",
+];
+
+export const createEmergencyRules = [
+  // Emergency type
+  body("type")
+    .trim()
+    .isIn(EMERGENCY_TYPES)
+    .withMessage("Select a valid emergency type"),
+
+  // Who is reporting this emergency?
+  // SELF = SOS for myself
+  // SOMEONE_ELSE = SOS for another person
+  body("reportingType")
+    .optional({ values: "falsy" })
+    .trim()
+    .isIn(REPORTING_TYPES)
+    .withMessage("Reporting type must be SELF or SOMEONE_ELSE"),
+
+  // GPS latitude
+  body("latitude")
+    .notEmpty()
+    .withMessage("Latitude is required")
+    .bail()
+    .isFloat({ min: -90, max: 90 })
+    .withMessage("Latitude must be between -90 and 90")
+    .toFloat(),
+
+  // GPS longitude
+  body("longitude")
+    .notEmpty()
+    .withMessage("Longitude is required")
+    .bail()
+    .isFloat({ min: -180, max: 180 })
+    .withMessage("Longitude must be between -180 and 180")
+    .toFloat(),
+
+  // GPS accuracy
+  body("accuracy")
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage("Accuracy must be a positive number")
+    .toFloat(),
+
+  // Location address
+  body("address")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage("Address cannot exceed 500 characters"),
+
+  // Emergency description
+  body("description")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 2000 })
+    .withMessage("Description cannot exceed 2000 characters"),
+
+  // Number of affected people
+  body("affectedCount")
+    .optional()
+    .isInt({ min: 1, max: 1000 })
+    .withMessage("Affected count must be between 1 and 1000")
+    .toInt(),
+
+  // Patient information
+  body("patientName")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage("Patient name cannot exceed 100 characters"),
+
+  body("patientAge")
+    .optional()
+    .isInt({ min: 0, max: 120 })
+    .withMessage("Patient age must be between 0 and 120")
+    .toInt(),
+
+  body("patientNotes")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 1000 })
+    .withMessage("Patient notes cannot exceed 1000 characters"),
+
+  // Idempotency key to prevent duplicate emergency requests
+  body("idempotencyKey")
+    .optional({ values: "falsy" })
+    .isUUID()
+    .withMessage("Idempotency key must be a valid UUID"),
+
+  // Emergency assessment object
+  // Parsing middleware converts multipart JSON strings into objects.
+  body("assessment")
+    .optional()
+    .isObject({ strict: true })
+    .withMessage("Assessment must be an object"),
+
+  // Patient consciousness
+  body("assessment.patientConscious")
+    .optional()
+    .isBoolean()
+    .withMessage("Patient consciousness must be true or false")
+    .toBoolean(),
+
+  // Normal breathing
+  body("assessment.breathingNormally")
+    .optional()
+    .isBoolean()
+    .withMessage("Breathing status must be true or false")
+    .toBoolean(),
+
+  // Severe bleeding
+  body("assessment.severeBleeding")
+    .optional()
+    .isBoolean()
+    .withMessage("Severe bleeding must be true or false")
+    .toBoolean(),
+
+  // Immediate danger
+  body("assessment.immediateDanger")
+    .optional()
+    .isBoolean()
+    .withMessage("Immediate danger must be true or false")
+    .toBoolean(),
+
+  // Additional assessment details
+  body("assessment.additionalDetails")
+    .optional({ values: "falsy" })
+    .isString()
+    .withMessage("Additional details must be text")
+    .bail()
+    .trim()
+    .isLength({ max: 1000 })
+    .withMessage("Additional details cannot exceed 1000 characters"),
+
+  // Explicit medical information consent
+  body("medicalInfoConsent")
+    .optional()
+    .isBoolean()
+    .withMessage("Medical information consent must be true or false")
+    .toBoolean(),
+];
+
+// Emergency ID validation
+export const emergencyIdRules = [
+  param("id")
+    .isUUID()
+    .withMessage("Invalid emergency ID"),
+];
+
+// Emergency history pagination
+export const historyRules = [
+  query("page")
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage("Page must be a positive number")
+    .toInt(),
+
+  query("limit")
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage("Limit must be between 1 and 50")
+    .toInt(),
+];
+
+// Emergency cancellation validation
+export const cancelEmergencyRules = [
+  ...emergencyIdRules,
+
+  body("reason")
+    .optional({ values: "falsy" })
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage("Cancellation reason cannot exceed 500 characters"),
+];
+
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\modules\index.js
+========================================
+import express from "express";
+import { authenticate, authorize } from "../middleware/auth.js";
+
+import authRoutes from "./auth/auth.routes.js";
+import citizenRoutes from "./citizens/citizens.routes.js";
+import emergencyContactRoutes from "./emergency-contacts/emergency-contacts.routes.js";
+import emergencyRoutes from "./emergencies/emergencies.routes.js";
+import notificationRoutes from "./notifications/notifications.routes.js";
+import awarenessRoutes from "./awareness/awareness.routes.js";
+import hospitalFinderRoutes from "./hospital-finder/hospital-finder.routes.js";
+import adminRoutes from "./admin/admin.routes.js";
+
+const router = express.Router();
+
+// Public authentication routes
+router.use("/auth", authRoutes);
+
+// Protected citizen routes
+router.use("/citizens", authenticate, citizenRoutes);
+router.use("/emergency-contacts", authenticate, emergencyContactRoutes);
+router.use("/emergencies", authenticate, emergencyRoutes);
+router.use("/notifications", authenticate, notificationRoutes);
+router.use("/awareness", authenticate, awarenessRoutes);
+
+// Citizen Hospital Finder
+router.use("/hospital-finder", authenticate, hospitalFinderRoutes);
+
+// Protected admin routes (ADMIN role only)
+router.use("/admin", authenticate, authorize("ADMIN"), adminRoutes);
+
+export default router;
+
+
+========================================
+FILE: D:\Rescue1122\rescue-backend\src\server.js
+========================================
+
+import "dotenv/config";
+import app from "./app.js";
+import prisma from "./config/prisma.js";
+
+const PORT = process.env.PORT || 5000;
+const HOST = "0.0.0.0";
+
+const server = app.listen(PORT, HOST, () => {
+  console.log(`Rescue 1122 Backend running on ${HOST}:${PORT}`);
+  console.log(`Local health check: http://localhost:${PORT}/api/health`);
+  console.log(`Mobile health check: http://192.168.1.8:${PORT}/api/health`);
+});
+
+const shutdown = async () => {
+  console.log("Shutting down server...");
+
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
+  });
+};
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+

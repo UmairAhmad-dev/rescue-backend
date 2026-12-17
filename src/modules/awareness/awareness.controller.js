@@ -12,8 +12,8 @@ export const listAwarenessArticles = asyncHandler(
     const result = await getPublishedArticles({
       category: req.query.category,
       language: req.query.language || "en",
-      page: Number(req.query.page) || 1,
-      limit: Number(req.query.limit) || 10,
+      page: req.query.page || 1,
+      limit: req.query.limit || 10,
     });
 
     sendSuccess(res, {

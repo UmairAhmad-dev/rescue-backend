@@ -21,10 +21,7 @@ export const registerCitizen = async (input) => {
 
   const existingUser = await prisma.user.findFirst({
     where: {
-      OR: [
-        { email },
-        { phone },
-      ],
+      OR: [{ email }, { phone }],
     },
     select: {
       email: true,
@@ -57,7 +54,6 @@ export const registerCitizen = async (input) => {
       phone,
       passwordHash,
       role: "CITIZEN",
-
       citizen: {
         create: {
           fullName: input.fullName.trim(),
@@ -82,20 +78,18 @@ export const registerCitizen = async (input) => {
 
   const token = signToken(user);
 
-  return {
-    user,
-    token,
-  };
+  return { user, token };
 };
 
 export const loginCitizen = async (identifier, password) => {
   const normalizedIdentifier = identifier.trim().toLowerCase();
+  const normalizedPhone = identifier.trim();
 
   const user = await prisma.user.findFirst({
     where: {
       OR: [
         { email: normalizedIdentifier },
-        { phone: identifier.trim() },
+        { phone: normalizedPhone },
       ],
       role: "CITIZEN",
     },
@@ -140,6 +134,61 @@ export const loginCitizen = async (identifier, password) => {
       role: user.role,
       citizen: user.citizen,
     },
+    token,
+  };
+};
+
+// Admin login: only existing ADMIN accounts are accepted.
+export const loginAdmin = async (identifier, password) => {
+  const normalizedIdentifier = identifier.trim().toLowerCase();
+  const normalizedPhone = identifier.trim();
+
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { email: normalizedIdentifier },
+        { phone: normalizedPhone },
+      ],
+      role: "ADMIN",
+    },
+    select: {
+      ...userSelect,
+      passwordHash: true,
+    },
+  });
+
+  if (!user) {
+    throw ApiError.unauthorized(
+      "Invalid admin credentials",
+      "INVALID_CREDENTIALS"
+    );
+  }
+
+  if (!user.isActive) {
+    throw ApiError.forbidden(
+      "Your administrator account is disabled",
+      "ACCOUNT_DISABLED"
+    );
+  }
+
+  const passwordMatches = await bcrypt.compare(
+    password,
+    user.passwordHash
+  );
+
+  if (!passwordMatches) {
+    throw ApiError.unauthorized(
+      "Invalid admin credentials",
+      "INVALID_CREDENTIALS"
+    );
+  }
+
+  const token = signToken(user);
+
+  const { passwordHash, ...safeUser } = user;
+
+  return {
+    user: safeUser,
     token,
   };
 };

@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -25,6 +24,11 @@ enum EmergencyType {
   FIRE
   RESCUE
   OTHER
+}
+
+enum ReportingType {
+  SELF
+  SOMEONE_ELSE
 }
 
 enum EmergencyStatus {
@@ -54,6 +58,39 @@ enum AwarenessCategory {
 }
 
 // ======================================================
+// OFFLINE SOS ENUMS
+// ======================================================
+
+enum SubmissionSource {
+  ONLINE
+  OFFLINE_SYNC
+}
+
+enum OfflineCallStatus {
+  NOT_APPLICABLE
+  REPORTED
+  NOT_REPORTED
+  UNKNOWN
+}
+
+// ======================================================
+// AMBULANCE ENUMS
+// ======================================================
+
+enum AmbulanceStatus {
+  AVAILABLE
+  ASSIGNED
+  ON_DUTY
+  OUT_OF_SERVICE
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+// ======================================================
 // SHARED MODELS
 // ======================================================
 
@@ -74,35 +111,63 @@ model User {
 }
 
 model Emergency {
-  id              String          @id @default(uuid())
-  referenceNumber String          @unique
+  id              String @id @default(uuid())
+  referenceNumber String @unique
   citizenId       String
-  type            EmergencyType
-  status          EmergencyStatus @default(SUBMITTED)
-  description     String?
-  affectedCount   Int             @default(1)
-  patientName     String?
-  patientAge      Int?
-  patientNotes    String?
-  idempotencyKey  String?
-  cancelledAt     DateTime?
-  cancelReason    String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  
-  medicalInfoConsent Boolean   @default(false)
+
+  // Identifies who is experiencing the emergency.
+  reportingType ReportingType @default(SELF)
+
+  type          EmergencyType
+  status        EmergencyStatus @default(SUBMITTED)
+  description   String?
+  affectedCount Int             @default(1)
+  patientName   String?
+  patientAge    Int?
+  patientNotes  String?
+
+  // Medical information snapshot.
+  // Stored only for SELF emergencies with explicit consent.
+  patientMedicalSnapshot Json?
+
+  // Prevents duplicate emergency submissions.
+  idempotencyKey String?
+
+  // Offline SOS synchronization information.
+  submissionSource  SubmissionSource  @default(ONLINE)
+  offlineCallStatus OfflineCallStatus @default(NOT_APPLICABLE)
+  dispatchEligible  Boolean           @default(true)
+
+  // Original occurrence time and server receipt time.
+  occurredAt DateTime @default(now())
+  receivedAt DateTime @default(now())
+
+  cancelledAt  DateTime?
+  cancelReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  medicalInfoConsent   Boolean   @default(false)
   medicalInfoConsentAt DateTime?
 
-  assessment EmergencyAssessment?
-
-  citizen       Citizen             @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  // Relations.
+  assessment    EmergencyAssessment?
+  citizen       Citizen              @relation(fields: [citizenId], references: [id], onDelete: Restrict)
   locations     EmergencyLocation[]
   images        EmergencyImage[]
   notifications Notification[]
 
+  // Ambulance dispatch history.
+  assignments AmbulanceAssignment[]
+
+  // Constraints and indexes.
   @@unique([citizenId, idempotencyKey])
   @@index([citizenId, createdAt])
   @@index([status])
+  @@index([reportingType])
+  @@index([dispatchEligible, createdAt])
+  @@index([submissionSource])
   @@map("emergencies")
 }
 
@@ -208,6 +273,9 @@ model MedicalProfile {
   @@map("medical_profiles")
 }
 
+// ======================================================
+// EMERGENCY ASSESSMENT
+// ======================================================
 
 model EmergencyAssessment {
   id                String   @id @default(uuid())
@@ -225,25 +293,102 @@ model EmergencyAssessment {
   @@map("emergency_assessments")
 }
 
+// ======================================================
+// AWARENESS ARTICLES
+// ======================================================
 
 model AwarenessArticle {
-  id             String            @id @default(uuid())
-  title          String
-  summary        String?
-  content        String
-  category       AwarenessCategory
-  language       String            @default("en")
-  source         String?
-  isApproved     Boolean           @default(false)
-  isPublished    Boolean           @default(false)
-  approvedBy     String?
-  approvedAt     DateTime?
-  publishedAt    DateTime?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  id          String            @id @default(uuid())
+  title       String
+  summary     String?
+  content     String
+  category    AwarenessCategory
+  language    String            @default("en")
+  source      String?
+  isApproved  Boolean           @default(false)
+  isPublished Boolean           @default(false)
+  approvedBy  String?
+  approvedAt  DateTime?
+  publishedAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
 
   @@index([category, isPublished, isApproved])
   @@index([language])
   @@map("awareness_articles")
 }
 
+// ======================================================
+// MODULE 2 — AMBULANCE FLEET MANAGEMENT
+// ======================================================
+
+model Ambulance {
+  id            String          @id @default(uuid())
+  vehicleNumber String          @unique
+  callSign      String?
+  vehicleType   String          @default("AMBULANCE")
+  driverName    String
+  driverPhone   String
+  status        AmbulanceStatus @default(AVAILABLE)
+  isActive      Boolean         @default(true)
+
+  // Latest known GPS position.
+  currentLatitude  Float?
+  currentLongitude Float?
+  lastLocationAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignments AmbulanceAssignment[]
+  locations   AmbulanceLocation[]
+
+  @@index([status, isActive])
+  @@map("ambulances")
+}
+
+// ======================================================
+// MODULE 3 — EMERGENCY AMBULANCE DISPATCH
+// ======================================================
+
+model AmbulanceAssignment {
+  id          String           @id @default(uuid())
+  ambulanceId String
+  emergencyId String
+  assignedBy  String
+  status      AssignmentStatus @default(ACTIVE)
+
+  assignedAt DateTime  @default(now())
+  releasedAt DateTime?
+  notes      String?
+
+  ambulance Ambulance @relation(fields: [ambulanceId], references: [id], onDelete: Restrict)
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Restrict)
+
+  @@index([ambulanceId, status])
+  @@index([emergencyId, status])
+  @@index([assignedAt])
+  @@map("ambulance_assignments")
+}
+
+// ======================================================
+// MODULE 4 — LIVE AMBULANCE GPS TRACKING
+// ======================================================
+
+model AmbulanceLocation {
+  id          String @id @default(uuid())
+  ambulanceId String
+
+  latitude  Float
+  longitude Float
+  accuracy  Float?
+  speed     Float?
+  heading   Float?
+
+  recordedAt DateTime @default(now())
+
+  ambulance Ambulance @relation(fields: [ambulanceId], references: [id], onDelete: Cascade)
+
+  @@index([ambulanceId, recordedAt])
+  @@map("ambulance_locations")
+}
