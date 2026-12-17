@@ -117,11 +117,21 @@ export const loginHospital = async (identifier, password) => {
       OR: [{ email: normalizedIdentifier }, { phone: normalizedPhone }],
       role: "HOSPITAL",
     },
-    select: { ...userSelect, passwordHash: true },
+    include: {
+      hospitalMembership: {
+        select: {
+          hospitalId: true,
+          staffRole: true,
+          hospital: { select: { id: true, name: true, code: true, isActive: true } },
+        },
+      },
+    },
   });
 
   if (!user) throw ApiError.unauthorized("Invalid hospital credentials", "INVALID_CREDENTIALS");
-  if (!user.isActive) throw ApiError.forbidden("This hospital account is disabled", "ACCOUNT_DISABLED");
+  if (!user.isActive || !user.hospitalMembership?.hospital?.isActive) {
+    throw ApiError.forbidden("This hospital account is disabled or not assigned to an active hospital", "ACCOUNT_DISABLED");
+  }
 
   const passwordMatches = await bcrypt.compare(password, user.passwordHash);
   if (!passwordMatches) throw ApiError.unauthorized("Invalid hospital credentials", "INVALID_CREDENTIALS");
