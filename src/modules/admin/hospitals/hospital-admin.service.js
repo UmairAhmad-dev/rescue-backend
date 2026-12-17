@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
-import prisma from "../../config/prisma.js";
-import ApiError from "../../utils/ApiError.js";
+import prisma from "../../../config/prisma.js";
+import ApiError from "../../../utils/ApiError.js";
 
 export const listHospitals = async () => prisma.hospital.findMany({
   where: { isActive: true },
