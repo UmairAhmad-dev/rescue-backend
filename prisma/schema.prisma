@@ -200,6 +200,9 @@ model Station {
 
 /// Umair M8 | FR-ADM-03 FR-REC-02 FR-TRK-01 | Public unit including ambulance or bike, current position cache
 model Vehicle {
+  trackingVersion BigInt @default(0)
+  currentPositionId String? @unique @db.Uuid
+  currentPosition Position? @relation(fields: [currentPositionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   id String @id @default(uuid()) @db.Uuid
   code String @unique
   stationId String @db.Uuid
@@ -250,6 +253,7 @@ model Incident {
 
 /// Ali M3 | FR-DSH-12 FR-CRW-01 FR-REC-08 | One vehicle dispatch, including backup or replacement
 model Mission {
+  routes RouteEstimate[]
   id String @id @default(uuid()) @db.Uuid
   incidentId String @db.Uuid
   vehicleId String @db.Uuid
@@ -276,6 +280,9 @@ model Mission {
 
 /// Ali M4 | FR-CRW-01 BR-17 | Actual mission crew membership and access interval
 model Assignment {
+  isTrackingSource Boolean @default(false)
+  positions Position[]
+  @@index([missionId, startedAt])
   id String @id @default(uuid()) @db.Uuid
   missionId String @db.Uuid
   crewId String @db.Uuid
@@ -594,4 +601,50 @@ model TriageDecision {
   audit AuditEntry @relation("TriageDecision_audit", fields: [auditId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([actorId])
   @@unique([assessmentId, revision])
+}
+
+enum RouteLeg {
+  SCENE
+  HOSPITAL
+}
+
+model Position {
+  id String @id @default(uuid()) @db.Uuid
+  assignmentId String @db.Uuid
+  sequence BigInt
+  point Unsupported("geometry(Point,4326)")
+  capturedAt DateTime @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+  speedMps Float?
+  accuracyM Float?
+  source String
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  vehicle Vehicle?
+  estimates RouteEstimate[]
+  @@unique([assignmentId, sequence])
+  @@index([assignmentId, capturedAt, id])
+  @@index([receivedAt])
+}
+
+model RouteEstimate {
+  id String @id @default(uuid()) @db.Uuid
+  missionId String @db.Uuid
+  missionVersion Int
+  targetRevision String
+  leg RouteLeg
+  sourcePositionId String? @db.Uuid
+  origin Unsupported("geometry(Point,4326)")
+  target Unsupported("geometry(Point,4326)")
+  provider String
+  polyline Json?
+  distanceM Int?
+  durationS Int?
+  etaAt DateTime? @db.Timestamptz(3)
+  degraded Boolean @default(false)
+  calculatedAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  mission Mission @relation(fields: [missionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sourcePosition Position? @relation(fields: [sourcePositionId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  @@unique([missionId, leg])
+  @@index([sourcePositionId])
 }

@@ -12,6 +12,7 @@ const portal = createPortal(env.DATABASE_URL, z.string().min(32).parse(process.e
 const http = createServer(createApp(env.CORS_ORIGINS, portal.router));
 const io = attachSocketServer(http, env.CORS_ORIGINS);
 portal.hub.attach(io);
+portal.tracking.attach(io);
 
 http.once("error", (err: NodeJS.ErrnoException) => {
   console.error("HTTP server error", err.code);

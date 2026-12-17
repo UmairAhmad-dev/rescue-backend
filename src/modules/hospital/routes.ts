@@ -1,3 +1,4 @@
+import { trackingRoutes } from "../tracking/routes.js";
 import { triageRoutes } from "../triage/routes.js";
 import { hospitalHub } from "./live.js";
 import { inbox,operations } from "./operations.js";
@@ -34,6 +35,7 @@ export function createPortal(url:string,secret:string) {
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store"); next();});
   const hub=hospitalHub(pool,secret);
   const auth=sessions(router,prisma,secret,()=>void hub.deliver());
+  const tracking=trackingRoutes(router,auth,pool,secret);
   triageRoutes(router,auth,pool);
   operations(router,auth,pool,hub.deliver);
   const base="/hospitals/:h";
@@ -151,5 +153,5 @@ export function createPortal(url:string,secret:string) {
     return {active,membershipId:id};
   }));
   router.get(base+"/inbox",auth,scoped(false,({tx,h})=>inbox(tx,h)));
-  return {router,hub,close:async()=>{hub.stop();await Promise.all([pool.end(),prisma.$disconnect()]);}};
+  return {router,hub,tracking,close:async()=>{tracking.stop();hub.stop();await Promise.all([pool.end(),prisma.$disconnect()]);}};
 }
