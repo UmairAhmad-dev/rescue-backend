@@ -1,4 +1,3 @@
-
 import bcrypt from "bcrypt";
 import prisma from "../../config/prisma.js";
 import ApiError from "../../utils/ApiError.js";
@@ -20,34 +19,18 @@ export const registerCitizen = async (input) => {
   const phone = input.phone.trim();
 
   const existingUser = await prisma.user.findFirst({
-    where: {
-      OR: [{ email }, { phone }],
-    },
-    select: {
-      email: true,
-      phone: true,
-    },
+    where: { OR: [{ email }, { phone }] },
+    select: { email: true, phone: true },
   });
 
   if (existingUser) {
     if (existingUser.email === email) {
-      throw ApiError.conflict(
-        "This email address is already registered",
-        "EMAIL_ALREADY_EXISTS"
-      );
+      throw ApiError.conflict("This email address is already registered", "EMAIL_ALREADY_EXISTS");
     }
-
-    throw ApiError.conflict(
-      "This phone number is already registered",
-      "PHONE_ALREADY_EXISTS"
-    );
+    throw ApiError.conflict("This phone number is already registered", "PHONE_ALREADY_EXISTS");
   }
 
-  const passwordHash = await bcrypt.hash(
-    input.password,
-    SALT_ROUNDS
-  );
-
+  const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
   const user = await prisma.user.create({
     data: {
       email,
@@ -58,73 +41,37 @@ export const registerCitizen = async (input) => {
         create: {
           fullName: input.fullName.trim(),
           address: input.address.trim(),
-          emergencyContactNumber:
-            input.emergencyContactNumber?.trim() || null,
+          emergencyContactNumber: input.emergencyContactNumber?.trim() || null,
         },
       },
     },
     select: {
       ...userSelect,
       citizen: {
-        select: {
-          id: true,
-          fullName: true,
-          address: true,
-          emergencyContactNumber: true,
-        },
+        select: { id: true, fullName: true, address: true, emergencyContactNumber: true },
       },
     },
   });
 
-  const token = signToken(user);
-
-  return { user, token };
+  return { user, token: signToken(user) };
 };
 
 export const loginCitizen = async (identifier, password) => {
   const normalizedIdentifier = identifier.trim().toLowerCase();
   const normalizedPhone = identifier.trim();
-
   const user = await prisma.user.findFirst({
     where: {
-      OR: [
-        { email: normalizedIdentifier },
-        { phone: normalizedPhone },
-      ],
+      OR: [{ email: normalizedIdentifier }, { phone: normalizedPhone }],
       role: "CITIZEN",
     },
-    include: {
-      citizen: true,
-    },
+    include: { citizen: true },
   });
 
-  if (!user) {
-    throw ApiError.unauthorized(
-      "Invalid email/phone or password",
-      "INVALID_CREDENTIALS"
-    );
-  }
+  if (!user) throw ApiError.unauthorized("Invalid email/phone or password", "INVALID_CREDENTIALS");
+  if (!user.isActive) throw ApiError.forbidden("Your account is disabled", "ACCOUNT_DISABLED");
 
-  if (!user.isActive) {
-    throw ApiError.forbidden(
-      "Your account is disabled",
-      "ACCOUNT_DISABLED"
-    );
-  }
-
-  const passwordMatches = await bcrypt.compare(
-    password,
-    user.passwordHash
-  );
-
-  if (!passwordMatches) {
-    throw ApiError.unauthorized(
-      "Invalid email/phone or password",
-      "INVALID_CREDENTIALS"
-    );
-  }
-
-  const token = signToken(user);
+  const passwordMatches = await bcrypt.compare(password, user.passwordHash);
+  if (!passwordMatches) throw ApiError.unauthorized("Invalid email/phone or password", "INVALID_CREDENTIALS");
 
   return {
     user: {
@@ -134,7 +81,7 @@ export const loginCitizen = async (identifier, password) => {
       role: user.role,
       citizen: user.citizen,
     },
-    token,
+    token: signToken(user),
   };
 };
 
@@ -142,53 +89,43 @@ export const loginCitizen = async (identifier, password) => {
 export const loginAdmin = async (identifier, password) => {
   const normalizedIdentifier = identifier.trim().toLowerCase();
   const normalizedPhone = identifier.trim();
-
   const user = await prisma.user.findFirst({
     where: {
-      OR: [
-        { email: normalizedIdentifier },
-        { phone: normalizedPhone },
-      ],
+      OR: [{ email: normalizedIdentifier }, { phone: normalizedPhone }],
       role: "ADMIN",
     },
-    select: {
-      ...userSelect,
-      passwordHash: true,
-    },
+    select: { ...userSelect, passwordHash: true },
   });
 
-  if (!user) {
-    throw ApiError.unauthorized(
-      "Invalid admin credentials",
-      "INVALID_CREDENTIALS"
-    );
-  }
+  if (!user) throw ApiError.unauthorized("Invalid admin credentials", "INVALID_CREDENTIALS");
+  if (!user.isActive) throw ApiError.forbidden("Your administrator account is disabled", "ACCOUNT_DISABLED");
 
-  if (!user.isActive) {
-    throw ApiError.forbidden(
-      "Your administrator account is disabled",
-      "ACCOUNT_DISABLED"
-    );
-  }
-
-  const passwordMatches = await bcrypt.compare(
-    password,
-    user.passwordHash
-  );
-
-  if (!passwordMatches) {
-    throw ApiError.unauthorized(
-      "Invalid admin credentials",
-      "INVALID_CREDENTIALS"
-    );
-  }
-
-  const token = signToken(user);
+  const passwordMatches = await bcrypt.compare(password, user.passwordHash);
+  if (!passwordMatches) throw ApiError.unauthorized("Invalid admin credentials", "INVALID_CREDENTIALS");
 
   const { passwordHash, ...safeUser } = user;
+  return { user: safeUser, token: signToken(user) };
+};
 
-  return {
-    user: safeUser,
-    token,
-  };
+// Hospital portal login: only accounts explicitly provisioned with HOSPITAL role are accepted.
+// Public registration never creates hospital accounts.
+export const loginHospital = async (identifier, password) => {
+  const normalizedIdentifier = identifier.trim().toLowerCase();
+  const normalizedPhone = identifier.trim();
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [{ email: normalizedIdentifier }, { phone: normalizedPhone }],
+      role: "HOSPITAL",
+    },
+    select: { ...userSelect, passwordHash: true },
+  });
+
+  if (!user) throw ApiError.unauthorized("Invalid hospital credentials", "INVALID_CREDENTIALS");
+  if (!user.isActive) throw ApiError.forbidden("This hospital account is disabled", "ACCOUNT_DISABLED");
+
+  const passwordMatches = await bcrypt.compare(password, user.passwordHash);
+  if (!passwordMatches) throw ApiError.unauthorized("Invalid hospital credentials", "INVALID_CREDENTIALS");
+
+  const { passwordHash, ...safeUser } = user;
+  return { user: safeUser, token: signToken(user) };
 };
