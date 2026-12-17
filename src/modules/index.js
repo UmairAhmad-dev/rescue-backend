@@ -9,6 +9,7 @@ import notificationRoutes from "./notifications/notifications.routes.js";
 import awarenessRoutes from "./awareness/awareness.routes.js";
 import hospitalFinderRoutes from "./hospital-finder/hospital-finder.routes.js";
 import adminRoutes from "./admin/admin.routes.js";
+import hospitalRoutes from "./hospital/hospital.routes.js";
 
 const router = express.Router();
 
@@ -27,5 +28,8 @@ router.use("/hospital-finder", authenticate, hospitalFinderRoutes);
 
 // Protected admin routes (ADMIN role only)
 router.use("/admin", authenticate, authorize("ADMIN"), adminRoutes);
+
+// Separate hospital staff portal; records are scoped to the authenticated hospital membership.
+router.use("/hospital", authenticate, authorize("HOSPITAL"), hospitalRoutes);
 
 export default router;
