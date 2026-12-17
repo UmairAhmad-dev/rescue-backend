@@ -37,14 +37,14 @@ export const createHospitalWithAdmin = async (input) => {
   }
 };
 
-export const assignEmergencyToHospital = async (emergencyId, hospitalId, adminId) => {
+export const assignEmergencyToHospital = async (emergencyIdentifier, hospitalId, adminId) => {
   const [emergency, hospital] = await Promise.all([
-    prisma.emergency.findUnique({ where: { id: emergencyId }, select: { id: true, referenceNumber: true } }),
+    prisma.emergency.findFirst({ where: { OR: [{ id: emergencyIdentifier }, { referenceNumber: emergencyIdentifier }] }, select: { id: true, referenceNumber: true } }),
     prisma.hospital.findFirst({ where: { id: hospitalId, isActive: true }, select: { id: true, name: true } }),
   ]);
   if (!emergency) throw ApiError.notFound("Emergency not found", "EMERGENCY_NOT_FOUND");
   if (!hospital) throw ApiError.notFound("Active hospital not found", "HOSPITAL_NOT_FOUND");
-  const existing = await prisma.hospitalHandover.findUnique({ where: { emergencyId } });
+  const existing = await prisma.hospitalHandover.findUnique({ where: { emergencyId: emergency.id } });
   if (existing) throw ApiError.conflict("This emergency already has a hospital handover", "HANDOVER_ALREADY_ASSIGNED");
-  return prisma.hospitalHandover.create({ data: { emergencyId, hospitalId, assignedBy: adminId } });
+  return prisma.hospitalHandover.create({ data: { emergencyId: emergency.id, hospitalId, assignedBy: adminId } });
 };
