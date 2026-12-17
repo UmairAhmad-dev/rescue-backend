@@ -91,3 +91,15 @@ export const updateHospitalHandover = async (userId, handoverId, status, hospita
     },
   });
 };
+
+export const updateHospitalCapacity = async (userId, totalBeds, availableBeds) => {
+  const membership = await getMembership(userId);
+  if (!Number.isInteger(totalBeds) || !Number.isInteger(availableBeds) || totalBeds < 0 || availableBeds < 0 || availableBeds > totalBeds || totalBeds > 100000) {
+    throw ApiError.badRequest("Bed counts must be non-negative whole numbers and available beds cannot exceed total beds", "INVALID_CAPACITY");
+  }
+  return prisma.hospital.update({
+    where: { id: membership.hospitalId },
+    data: { totalBeds, availableBeds },
+    select: { id: true, name: true, totalBeds: true, availableBeds: true, updatedAt: true },
+  });
+};
