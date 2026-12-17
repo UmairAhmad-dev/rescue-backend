@@ -57,6 +57,18 @@ enum AwarenessCategory {
   SAFETY_TIPS
 }
 
+enum HospitalStaffRole {
+  ADMIN
+  STAFF
+}
+
+enum HospitalHandoverStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COMPLETED
+}
+
 // ======================================================
 // OFFLINE SOS ENUMS
 // ======================================================
@@ -106,6 +118,7 @@ model User {
 
   citizen       Citizen?
   notifications Notification[]
+  hospitalMembership HospitalUser?
 
   @@map("users")
 }
@@ -160,6 +173,7 @@ model Emergency {
 
   // Ambulance dispatch history.
   assignments AmbulanceAssignment[]
+  hospitalHandover HospitalHandover?
 
   // Constraints and indexes.
   @@unique([citizenId, idempotencyKey])
@@ -391,4 +405,62 @@ model AmbulanceLocation {
 
   @@index([ambulanceId, recordedAt])
   @@map("ambulance_locations")
+}
+
+
+// ======================================================
+// ADDITIVE HOSPITAL PORTAL
+// ======================================================
+
+model Hospital {
+  id            String   @id @default(uuid())
+  name          String
+  code          String   @unique
+  address       String
+  phone         String?
+  email         String?
+  totalBeds     Int      @default(0)
+  availableBeds Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  staff     HospitalUser[]
+  handovers HospitalHandover[]
+
+  @@index([isActive, name])
+  @@map("hospitals")
+}
+
+model HospitalUser {
+  id         String           @id @default(uuid())
+  userId     String           @unique
+  hospitalId String
+  staffRole  HospitalStaffRole @default(STAFF)
+  createdAt  DateTime         @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hospital Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+
+  @@index([hospitalId, staffRole])
+  @@map("hospital_users")
+}
+
+model HospitalHandover {
+  id             String                 @id @default(uuid())
+  emergencyId    String                 @unique
+  hospitalId     String
+  assignedBy     String
+  status         HospitalHandoverStatus @default(PENDING)
+  hospitalNote   String?
+  assignedAt     DateTime               @default(now())
+  respondedAt    DateTime?
+  completedAt    DateTime?
+  updatedAt      DateTime               @updatedAt
+
+  emergency Emergency @relation(fields: [emergencyId], references: [id], onDelete: Cascade)
+  hospital  Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+
+  @@index([hospitalId, status, assignedAt])
+  @@map("hospital_handovers")
 }
