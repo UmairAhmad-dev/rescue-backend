@@ -339,6 +339,7 @@ export const getAllEmergencies = async (query = {}) => {
 
         location,
         images: emergency.images || [],
+        assessment: emergency.assessment || null,
       };
     })
   );
